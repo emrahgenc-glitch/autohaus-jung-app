@@ -681,6 +681,7 @@ function home(){
   ${lang.length?`<div class="card"><h2>Lange Standzeit (über 60 Tage)</h2>${lang.map(v=>`<div>${esc(vName(v))}: ${vDays(v)} Tage, EK ${eur(ekV(v))}${v.lp?', Listenpreis '+eur(v.lp):''}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('bestand')">Zum Bestand</button></div></div>`:''}
   ${preisHomeCard()}
   ${sfHomeCard()}
+  ${nwHomeCard()}
   ${(()=>{const u=mahnRows().filter(x=>x.tage>0),rv=VF().filter(v=>v.status==='Reserviert'&&v.resBis&&v.resBis<today());return (u.length?`<div class="card"><h2>Überfällige Rechnungen (${u.length})</h2>${u.map(x=>`<div>${x.d.no} · ${esc(x.d.buyer.name)} · ${eur(x.offen)} · ${x.tage} Tage überfällig</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('belege')">Zum Mahnwesen</button></div></div>`:'')+(rv.length?`<div class="card"><h2>Reservierung abgelaufen (${rv.length})</h2>${rv.map(v=>`<div>${esc(vName(v))} · bis ${dt(v.resBis)}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('bestand')">Zum Bestand</button></div></div>`:'');})()}
   <div class="card"><h2>Ablauf</h2><ol><li><b>Ankauf:</b> Verkäufer und Fahrzeug erfassen. Das Programm erstellt die Gutschrift und legt das Fahrzeug im Bestand an.</li>
   <li><b>Bestand:</b> Kosten und Listenpreis pflegen, Marge und Standzeit im Blick behalten.</li>
@@ -1276,6 +1277,49 @@ function kwUpd(){
 }
 document.addEventListener('input',e=>{if(/^(s_|k_)/.test((e.target&&e.target.id)||''))kwUpd();});
 document.addEventListener('change',e=>{if(/^(s_|k_)/.test((e.target&&e.target.id)||''))kwUpd();});
+// ---------- Nachweis-Fristen bei Netto-Lieferungen (EU-Lieferung / Ausfuhr) ----------
+const isoD=s=>{const m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?new Date(+m[1],+m[2]-1,+m[3]):null;};
+const dayDiff=(a,b)=>Math.round((b-a)/864e5);
+const nwRel=d=>d.type==='rechnung'&&!d.storniert&&(d.steuer==='igl'||d.steuer==='ausfuhr');
+function nwItems(d){
+  const n=d.nachw||{},ig=d.steuer==='igl',it=[],R=t=>it.push({l:'r',t}),G=t=>it.push({l:'g',t}),O=t=>it.push({l:'o',t});
+  const L=isoD(d.liefer)||isoD(d.date),T=isoD(today()),age=L?dayDiff(L,T):0;
+  const art=ig?'Gelangensbestätigung (oder gleichwertiger Nachweis)':'Ausfuhrnachweis (Ausgangsvermerk des Zolls)';
+  if(n.datum)O(art+' liegt vor (erhalten am '+dt(n.datum)+').');
+  else if(age>30)R(art+' fehlt seit '+age+' Tagen nach der Übergabe. Ohne Nachweis ist die Steuerfreiheit gefährdet, die USt kann nachgefordert werden.');
+  else G(art+' steht noch aus (Übergabe '+dt(d.liefer||d.date)+', Tag '+Math.max(0,age)+').');
+  if(ig){
+    if(n.vies)O('USt-IdNr. des Käufers wurde qualifiziert beim Bundeszentralamt für Steuern bestätigt.');else G('USt-IdNr. des Käufers noch nicht qualifiziert beim Bundeszentralamt für Steuern bestätigt.');
+    if(L){const dl=new Date(L.getFullYear(),L.getMonth()+1,15),rd=isoD(d.date);
+      if(rd&&rd>dl)R('Die Rechnung ist nach dem 15. des Folgemonats ('+dt(dl.toISOString().slice(0,10))+') ausgestellt. Für EU-Lieferungen gilt diese Frist (§ 14a Abs. 3 UStG).');else O('Rechnung rechtzeitig ausgestellt (Frist 15. des Folgemonats).');
+      const zd=new Date(L.getFullYear(),L.getMonth()+1,25);
+      if(n.zm)O('Zusammenfassende Meldung ist abgegeben.');else (T>zd?R:G)('Zusammenfassende Meldung noch nicht als abgegeben vermerkt. Üblich: bis zum 25. des Folgemonats ('+dt(new Date(zd.getTime()-zd.getTimezoneOffset()*6e4).toISOString().slice(0,10))+'), bitte mit dem Steuerberater prüfen.');}
+  }
+  return it;
+}
+const nwLvl=it=>it.some(x=>x.l==='r')?'r':it.some(x=>x.l==='g')?'g':'o';
+const nwBtn=d=>nwRel(d)?` ${sfTag(nwLvl(nwItems(d)))} <button class="b s sm" onclick="nwOpen('${d.id}')">Nachweis</button>`:'';
+function nwOpen(id){
+  const d=S.docs.find(x=>x.id===id);if(!d)return;const n=d.nachw||{},ig=d.steuer==='igl';
+  let m=$('nwm');if(!m){m=document.createElement('div');m.id='nwm';m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:40;display:flex;align-items:center;justify-content:center;padding:16px';document.body.appendChild(m);}
+  m.style.display='flex';
+  m.innerHTML=`<div class="card" style="max-width:640px;width:100%;margin:0;max-height:90vh;overflow:auto"><h2>Nachweis ${esc(d.no)}</h2><div class="hint">${esc(vName(d.veh))} · ${esc(d.buyer.name)} · ${ig?'Lieferung in die EU':'Ausfuhr in ein Drittland'}</div>
+  ${egHtml(nwItems(d)).replace('Eigentums-Prüfung','Stand der Nachweise')}
+  <div class="g">${F('nw_datum',ig?'Gelangensbestätigung erhalten am':'Ausgangsvermerk erhalten am',n.datum||'','date')}${SEL('nw_art','Art des Nachweises',(ig?[['Gelangensbestätigung','Gelangensbestätigung des Käufers'],['Spediteur','Bescheinigung des Spediteurs'],['Sonstiger','Sonstiger Beleg']]:[['Ausgangsvermerk','Ausgangsvermerk des Zolls (ATLAS)'],['Sonstiger','Sonstiger Beleg']]),n.art||'')}${F('nw_bem','Bemerkung',n.bem||'')}</div>
+  ${ig?CB('nw_vies','USt-IdNr. des Käufers qualifiziert beim Bundeszentralamt für Steuern bestätigt',!!n.vies)+CB('nw_zm','Zusammenfassende Meldung abgegeben',!!n.zm):''}
+  <div class="hint">Eine CMR allein genügt als Nachweis nicht. Der Nachweis gehört in die Fahrzeugakte. Fristen sind Orientierung und bitte mit dem Steuerberater abzustimmen.</div>
+  <div class="row"><button class="b" onclick="nwSave('${d.id}')">Speichern</button><button class="b s" onclick="$('nwm').style.display='none'">Schließen</button></div></div>`;
+}
+function nwSave(id){
+  const d=S.docs.find(x=>x.id===id);if(!d)return;
+  d.nachw={datum:val('nw_datum'),art:val('nw_art'),bem:val('nw_bem'),vies:!!($('nw_vies')&&$('nw_vies').checked),zm:!!($('nw_zm')&&$('nw_zm').checked)};
+  save();$('nwm').style.display='none';render();
+}
+function nwHomeCard(){
+  const l=DF().filter(nwRel).map(d=>({d,it:nwItems(d)})).map(x=>({...x,l:nwLvl(x.it)})).filter(x=>x.l!=='o');
+  if(!l.length)return '';
+  return `<div class="card"><h2>Nachweise Netto-Lieferung (${l.length})</h2>${l.map(x=>{const n=x.it.filter(y=>y.l!=='o');return `<div style="margin:6px 0">${sfTag(x.l)} <b>${esc(x.d.no)}</b> · ${esc(vName(x.d.veh))} · ${esc(x.d.buyer.name)}<div class="hint" style="margin:2px 0 0">${esc(n[0].t)}${n.length>1?' (+'+(n.length-1)+' weitere)':''}</div><button class="b s sm" onclick="nwOpen('${x.d.id}')">Nachweis erfassen</button></div>`;}).join('')}</div>`;
+}
 // ---------- Steuerfall-Prüfung ----------
 const SF_VST=[['offen','Noch nicht geklärt'],['diff','Verkäufer hat differenzbesteuert (§ 25a), Hinweis auf Rechnung/Erklärung'],['klein','Kleinunternehmer (§ 19 UStG), keine USt'],['befreit','Steuerfreie Lieferung ohne Vorsteuerabzug']];
 function sfFall(i){
@@ -1853,7 +1897,7 @@ function belegRows(){
     if(d.type==='rechnung'){
       if(d.storniert)z='<span class="tag">storniert ('+d.storniert+')</span>';
       else{const o=offen(d);z=o<=0.005?'<span class="tag" style="color:var(--ok)">bezahlt</span>':'<span class="tag" style="color:var(--wa)">offen '+eur(o)+'</span>';
-        btn=` <button class="b s sm" onclick="zahlungBuchen('${d.id}')">Zahlung</button> <button class="b s sm" onclick="stornieren('${d.id}')">Stornieren</button>`;}
+        btn=` <button class="b s sm" onclick="zahlungBuchen('${d.id}')">Zahlung</button> <button class="b s sm" onclick="stornieren('${d.id}')">Stornieren</button>${nwBtn(d)}`;}
     }
     if(d.type==='ankauf')btn=d.storniert?` <span class="tag">storniert (${d.storniert})</span>`:` <button class="b s sm" onclick="stornoAnkauf('${d.id}')">Stornieren</button>`;
     if(d.type==='reservierung')btn=d.aufgehoben?` <span class="tag">${d.aufgehoben==='verkauft'?'in Verkauf umgesetzt':'aufgehoben'}</span>`:'';
