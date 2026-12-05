@@ -1099,7 +1099,7 @@ function verkauf(){
   ${F('s_izn','Inzahlungnahme: Wert in EUR','0','number','step="0.01" oninput="verkaufUpd()"')}${F('s_iznb','Inzahlungnahme: Fahrzeug / Beschreibung')}
   ${SEL('s_zahl','Zahlungsart',[['Barzahlung bei Übergabe','Barzahlung'],['Überweisung vor Übergabe','Überweisung'],['Finanzierung','Finanzierung']],'Überweisung vor Übergabe')}
   ${F('s_datum','Vertragsdatum',today(),'date')}${F('s_liefer','Übergabe am',today(),'date')}
-  ${SEL('s_gew','Sachmängelhaftung',[['12','Verbraucher: 12 Monate (nur mit gesonderter Unterschrift)'],['0','Unternehmer: Ausschluss der Haftung']],'12')}
+  ${SEL('s_gew','Sachmängelhaftung',[['12','Verbraucher: 12 Monate (nur mit gesonderter Unterschrift)'],['24','Verbraucher: 24 Monate (gesetzliche Verjährung)'],['0','Unternehmer: Ausschluss der Haftung']],'12')}${SEL('s_fern','Vertragsschluss',[['ort','Vor Ort im Autohaus (persönlich anwesend)'],['fern','Im Fernabsatz (online, Telefon, E-Mail, ohne persönliche Anwesenheit)']],'ort')}${CB('s_wb','Widerrufsbelehrung und vorvertragliche Informationen wurden dem Käufer vor Vertragsschluss in Textform übermittelt',false)}
   ${F('s_zub','Zubehör / Übergabeumfang','2 Schlüssel, Zulassungsbescheinigung Teil I und II, Serviceheft')}
   ${F('s_hu','Zusage HU/AU','HU/AU neu ab Werk bzw. wie beim Fahrzeug angegeben')}</div>
   <div id="exp" style="display:none"><h3>Export (steuerfrei)</h3><div class="g">${F('s_ziel','Bestimmungsland','','text','list="laender"')}${F('s_ausk','Ausfuhrkennzeichen (falls vorhanden)')}${F('s_abh','Abholer / Spedition (Name)')}
@@ -1108,13 +1108,14 @@ function verkauf(){
   ${SEL('iz_steuer','Steuer beim Ankauf (nur Unternehmer)',[['keine','Keine USt (Differenzbesteuerung)'],['regel','Regelbesteuert, 19 % im Preis']],'keine')}</div>
   <div class="hint">Bei Marke und Modell wird das Fahrzeug automatisch in den Bestand übernommen und eine Gutschrift (Ankauf) mit Verrechnung erstellt. Ohne Angabe wird die Inzahlungnahme nur im Vertrag vermerkt.</div></div>
   <label style="margin-top:10px">Sonstige Vereinbarungen<textarea id="s_sonst"></textarea></label>
-  <div class="hint" id="s_hint"></div>
+  <div class="hint" id="s_hint"></div><div id="s_kw"></div>
   <div class="row"><button class="b" onclick="saveVerkauf()">Kaufvertrag und Rechnung erstellen</button></div></div>`;
 }
 function vehChanged(){const v=S.vehicles.find(x=>x.id===val('s_veh'));if(v&&$('s_firma'))$('s_firma').value=v.efid||'j';if(v&&$('s_steuer'))$('s_steuer').value=v.steuer;verkaufUpd();}
 function verkaufUpd(){
   const v=S.vehicles.find(x=>x.id===val('s_veh'));
   if($('s_sf'))$('s_sf').innerHTML=v?sfHtml(sfPruef(sfInputVeh(v))):'';
+  kwUpd();
   $('s_vinfo').textContent=v?`EK ${eur(ekV(v))} · Kosten ${eur(vKosten(v))}${v.lp?' · Listenpreis '+eur(v.lp):''} · ${v.km||'?'} km · EZ ${dt(v.ez)} · Standard-Besteuerung: ${v.steuer==='regel'?'Regel':'Differenz'}`:'';
   if(v&&v.resDoc){const rd=S.docs.find(x=>x.id===v.resDoc);if(rd){$('s_vinfo').textContent+=` · Reserviert für ${rd.buyer.name} bis ${dt(v.resBis)}${rd.anz?', Anzahlung '+eur(rd.anz):''}`;const sa=$('s_anz');if(sa&&sa.dataset.rv!==v.id){sa.dataset.rv=v.id;if(!(+sa.value))sa.value=rd.anz||0;}if($('k_name')&&!$('k_name').value&&$('k_name').dataset.rv!==v.id){$('k_name').dataset.rv=v.id;const c=S.contacts.find(x=>x.name===rd.buyer.name);if(c)fillContact('k_',c.id);}}}
   if(v&&v.lp){const pp=$('s_preis');if(!pp.value||pp.dataset.auto==='1'){pp.value=v.lp;pp.dataset.auto='1';}}
@@ -1129,7 +1130,8 @@ function verkaufUpd(){
 function saveVerkauf(){
   const v=S.vehicles.find(x=>x.id===val('s_veh')),k=readContact('k_'),preis=parseFloat(val('s_preis'));
   if(!v||!k.name||!(preis>0)){alert('Bitte Fahrzeug, Käufer-Name und Verkaufspreis ausfüllen.');return;}
-  if(k.typ==='privat'&&val('s_gew')==='0'){alert('Gegenüber Verbrauchern ist ein Haftungsausschluss nicht zulässig. Bitte 12 Monate wählen.');return;}
+  if(k.typ==='privat'&&val('s_gew')==='0'){alert('Gegenüber Verbrauchern ist ein Haftungsausschluss nicht zulässig. Bitte 12 oder 24 Monate wählen.');return;}
+  if(k.typ==='privat'&&val('s_fern')==='fern'&&!($('s_wb')&&$('s_wb').checked)&&!confirm('Fernabsatz an einen Verbraucher: Die Widerrufsbelehrung ist nicht als übermittelt bestätigt. Ohne sie verlängert sich das Widerrufsrecht auf bis zu 12 Monate und 14 Tage. Trotzdem fortfahren?'))return;
   const st=val('s_steuer'),ziel=val('s_ziel')||(k.land!=='Deutschland'?k.land:''),lz=(ziel||'').toLowerCase().trim();
   const EU=['deutschland','belgien','bulgarien','dänemark','estland','finnland','frankreich','griechenland','irland','italien','kroatien','lettland','litauen','luxemburg','malta','niederlande','österreich','oesterreich','polen','portugal','rumänien','schweden','slowakei','slowenien','spanien','tschechien','ungarn','zypern'];
   if(st==='ausfuhr'||st==='igl'){
@@ -1153,7 +1155,7 @@ function saveVerkauf(){
   if(fid!==ef&&!confirm('Das Fahrzeug wurde von '+firm(ef).firma+' eingekauft, der Verkauf läuft über '+firm(fid).firma+'. Zwischen den beiden Firmen ist dafür eine eigene Rechnung nötig (Verkauf von '+firm(ef).firma+' an '+firm(fid).firma+'). Trotzdem fortfahren?'))return;
   if(!firm(fid).iban&&!confirm('Für '+firm(fid).firma+' ist keine Bankverbindung (IBAN) hinterlegt. Kaufvertrag und Rechnung enthalten dann keine IBAN. Trotzdem fortfahren?'))return;
   S.cur=fid;storeContact(k);
-  const d={fid,veh:{...v},buyer:k,preis,steuer:st,ziel:(st==='ausfuhr'||st==='igl')?ziel:'',ausk:val('s_ausk'),abh:val('s_abh'),verzicht:st==='igl'&&val('s_verzicht')==='ja',anz:+val('s_anz')||0,izn:+val('s_izn')||0,iznb:val('s_iznb'),zahl:val('s_zahl'),date:val('s_datum')||today(),liefer:val('s_liefer'),gew:val('s_gew'),zub:val('s_zub'),hu:val('s_hu'),sonst:val('s_sonst'),agb:firm(fid).agb};
+  const d={fid,veh:{...v},buyer:k,preis,steuer:st,ziel:(st==='ausfuhr'||st==='igl')?ziel:'',ausk:val('s_ausk'),fern:val('s_fern')==='fern',wb:!!($('s_wb')&&$('s_wb').checked),abh:val('s_abh'),verzicht:st==='igl'&&val('s_verzicht')==='ja',anz:+val('s_anz')||0,izn:+val('s_izn')||0,iznb:val('s_iznb'),zahl:val('s_zahl'),date:val('s_datum')||today(),liefer:val('s_liefer'),gew:val('s_gew'),zub:val('s_zub'),hu:val('s_hu'),sonst:val('s_sonst'),agb:firm(fid).agb};
   const kv={id:uid(),type:'kaufvertrag',no:nextNo('KV',fid),...d};
   const re={id:uid(),type:'rechnung',no:nextNo('RE',fid),...d,kvNo:kv.no};
   v.status='Verkauft';v.verkaufDoc=re.id;v.vk=preis;
@@ -1244,6 +1246,36 @@ function egSaveDetail(v){
   if(!$('d_eg_zb2g'))return;const d=S.docs.find(x=>x.id===v.ankaufDoc);if(!d||!d.pruef)return;
   d.pruef.zb2g=!!$('d_eg_zb2g').checked;d.pruef.finOk=!!$('d_eg_fin').checked;d.pruef.name=!!$('d_eg_name').checked;d.pruef.vb=!!$('d_eg_vb').checked;
 }
+// ---------- Käufertyp-Weiche im Verkauf ----------
+function kwPruef(){
+  const typ=val('k_typ')||'privat',gew=val('s_gew'),fern=val('s_fern')==='fern',wb=!!($('s_wb')&&$('s_wb').checked),st=val('s_steuer'),it=[];
+  const R=t=>it.push({l:'r',t}),G=t=>it.push({l:'g',t}),O=t=>it.push({l:'o',t});
+  if(typ==='privat'){
+    O('Käufer ist Verbraucher: Die Verbraucherrechte gelten (Mängelrechte, Beweislastumkehr in den ersten 12 Monaten).');
+    if(gew==='0')R('Haftungsausschluss gegenüber Verbrauchern ist nicht zulässig. Bitte 12 oder 24 Monate wählen.');
+    else if(gew==='12')O('Verkürzung der Verjährung auf 12 Monate: nur mit gesonderter Vereinbarung. Das Programm erzeugt dafür Anlage 1, sie muss der Käufer vor seiner Vertragserklärung gesondert unterschreiben.');
+    else O('24 Monate Gewährleistung, keine Verkürzung nötig.');
+    if(fern){
+      if(wb)O('Fernabsatz: Widerrufsbelehrung und Informationen sind als übermittelt bestätigt. Es gilt das 14-tägige Widerrufsrecht.');
+      else R('Fernabsatz an einen Verbraucher: Widerrufsbelehrung und vorvertragliche Informationen fehlen. Ohne sie verlängert sich das Widerrufsrecht auf bis zu 12 Monate und 14 Tage. Das Programm erzeugt den Belehrungstext nicht, bitte die Muster-Widerrufsbelehrung beifügen.');
+    }else O('Vertrag vor Ort: Kein gesetzliches Widerrufsrecht.');
+    G('Der Preis muss der Endpreis sein, einschließlich Überführungs- und Zulassungskosten, die der Käufer zahlen muss (PAngV).');
+    if(st==='ausfuhr'||st==='igl')G('Netto-Lieferung an eine Privatperson: Wohnsitz im Ausland und Ausfuhrnachweis besonders sorgfältig dokumentieren. Im Zweifel Steuerberater fragen.');
+  }else{
+    O('Käufer ist Unternehmer: Keine Verbraucherrechte, kein Widerrufsrecht. Ein Haftungsausschluss ist möglich, wenn er vereinbart wird.');
+    if(gew!=='0')G('Die Haftung wird nicht ausgeschlossen, obwohl der Käufer Unternehmer ist. Prüfen, ob das gewollt ist.');
+    if(!val('k_ustid')&&st!=='igl')G('Unternehmereigenschaft belegen (Gewerbenachweis oder USt-IdNr.). Sonst gelten im Streitfall die Verbraucherregeln, die Beweislast liegt beim Händler.');
+  }
+  return it;
+}
+function kwUpd(){
+  if(!$('s_kw'))return;
+  const typ=val('k_typ')||'privat',fern=val('s_fern')==='fern',w=$('s_wb');
+  if(w)w.closest('label').style.display=(typ==='privat'&&fern)?'':'none';
+  $('s_kw').innerHTML=egHtml(kwPruef()).replace('Eigentums-Prüfung','Käufertyp-Prüfung: '+(typ==='privat'?'Verbraucher':'Unternehmer'));
+}
+document.addEventListener('input',e=>{if(/^(s_|k_)/.test((e.target&&e.target.id)||''))kwUpd();});
+document.addEventListener('change',e=>{if(/^(s_|k_)/.test((e.target&&e.target.id)||''))kwUpd();});
 // ---------- Steuerfall-Prüfung ----------
 const SF_VST=[['offen','Noch nicht geklärt'],['diff','Verkäufer hat differenzbesteuert (§ 25a), Hinweis auf Rechnung/Erklärung'],['klein','Kleinunternehmer (§ 19 UStG), keine USt'],['befreit','Steuerfreie Lieferung ohne Vorsteuerabzug']];
 function sfFall(i){
@@ -1952,7 +1984,7 @@ function docKV(d){
   <h4>Gewährleistung</h4><p>${((d.buyer.typ==='privat'&&d.gew!=='24')||d.gew==='12')?'Es gilt die gesetzliche Sachmängelhaftung. Zur Verjährung siehe die gesonderte Anlage 1, die der Käufer vor Abgabe seiner Vertragserklärung gesondert erhalten und unterschrieben hat.':gewTxt} Das Fahrzeug wird als Gebrauchtfahrzeug verkauft. Normaler Verschleiß ist kein Mangel.</p>
 
   ${d.sonst?`<h4>Sonstige Vereinbarungen</h4><p>${esc(d.sonst)}</p>`:''}
-  <p style="border:1px solid #000;padding:6px 8px;margin-top:12px"><b>&#9746; Allgemeine Verkaufsbedingungen (AGB) akzeptiert:</b> Der Käufer bestätigt, dass ihm die beigefügten Allgemeinen Verkaufsbedingungen (siehe letzte Seite dieses Vertrags) vor Vertragsschluss ausgehändigt wurden, dass er sie gelesen hat und dass sie Bestandteil dieses Vertrags sind. Außerdem bestätigt er, das Fahrzeug besichtigt zu haben.</p>
+  <p style="border:1px solid #000;padding:6px 8px;margin-top:12px"><b>&#9746; Allgemeine Verkaufsbedingungen (AGB) akzeptiert:</b> Der Käufer bestätigt, dass ihm die beigefügten Allgemeinen Verkaufsbedingungen (siehe letzte Seite dieses Vertrags) vor Vertragsschluss ausgehändigt wurden, dass er sie gelesen hat und dass sie Bestandteil dieses Vertrags sind. ${d.fern?'':'Außerdem bestätigt er, das Fahrzeug besichtigt zu haben.'}</p>${d.fern&&d.wb&&d.buyer.typ==='privat'?'<h4>Fernabsatz</h4><p>Der Vertrag wurde im Fernabsatz geschlossen. Der Käufer bestätigt, dass er die Widerrufsbelehrung und die vorvertraglichen Informationen vor Vertragsschluss in Textform erhalten hat.</p>':''}
   <div class="sign"><div>Ort, Datum, Unterschrift Käufer</div><div>Ort, Datum, Unterschrift Verkäufer</div></div>
   ${(d.buyer.typ==='privat'&&d.gew!=='24')||d.gew==='12'?`<div class="pb"><h1>Anlage 1 zum Kaufvertrag ${d.no}</h1><h4>Gesonderte Information und Vereinbarung zur Verjährung von Sachmängelansprüchen (§ 476 Abs. 2 BGB)</h4>
   <p>Fahrzeug: ${esc(d.veh.marke)} ${esc(d.veh.modell)}, FIN ${esc(d.veh.fin)}<br>Käufer: ${esc(d.buyer.name)}</p>
