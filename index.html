@@ -679,6 +679,7 @@ function home(){
   <div class="kpi"><b>${eur(offenSum)}</b><span>Offene Rechnungen</span></div></div>
   ${wv.length?`<div class="card"><h2>Wiedervorlagen fällig (${wv.length})</h2>${wv.map(x=>`<div>${dt(x.wv)} · ${esc(x.name)} ${esc(x.tel)} ${esc(x.note)}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('leads')">Zu den Interessenten</button></div></div>`:''}
   ${lang.length?`<div class="card"><h2>Lange Standzeit (über 60 Tage)</h2>${lang.map(v=>`<div>${esc(vName(v))}: ${vDays(v)} Tage, EK ${eur(ekV(v))}${v.lp?', Listenpreis '+eur(v.lp):''}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('bestand')">Zum Bestand</button></div></div>`:''}
+  ${preisHomeCard()}
   ${(()=>{const u=mahnRows().filter(x=>x.tage>0),rv=VF().filter(v=>v.status==='Reserviert'&&v.resBis&&v.resBis<today());return (u.length?`<div class="card"><h2>Überfällige Rechnungen (${u.length})</h2>${u.map(x=>`<div>${x.d.no} · ${esc(x.d.buyer.name)} · ${eur(x.offen)} · ${x.tage} Tage überfällig</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('belege')">Zum Mahnwesen</button></div></div>`:'')+(rv.length?`<div class="card"><h2>Reservierung abgelaufen (${rv.length})</h2>${rv.map(v=>`<div>${esc(vName(v))} · bis ${dt(v.resBis)}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('bestand')">Zum Bestand</button></div></div>`:'');})()}
   <div class="card"><h2>Ablauf</h2><ol><li><b>Ankauf:</b> Verkäufer und Fahrzeug erfassen. Das Programm erstellt die Gutschrift und legt das Fahrzeug im Bestand an.</li>
   <li><b>Bestand:</b> Kosten und Listenpreis pflegen, Marge und Standzeit im Blick behalten.</li>
@@ -1172,9 +1173,61 @@ function bFiltered(){
   const q=bQuery.toLowerCase();
   return VF().filter(v=>(bFilter==='alle'||(bFilter==='aktiv'?aktiv(v):v.status===bFilter))&&(!q||(vName(v)+' '+v.fin+' '+v.nr+' '+v.kz).toLowerCase().includes(q)));
 }
+
+// ---------- Preis-Check: Standzeit, Mindest-Verkaufspreis, Marge ----------
+const CFG=()=>(S.cfg=Object.assign({standWarn:60,zielGewinn:1000},S.cfg||{}));
+function minVK(v){
+  const zg=+CFG().zielGewinn||0,ek=+v.ek||0,k=vKosten(v),ekn=(v.steuer==='regel'&&!v.ekNetto)?ek/1.19:ek;
+  return v.steuer==='regel'?Math.ceil((zg+ekn+k)*1.19):Math.ceil(ek+(zg+k)*1.19);
+}
+function preisCheck(v){
+  if(!aktiv(v))return null;
+  const lp=+v.lp||0,mv=minVK(v),tage=vDays(v),warn=+CFG().standWarn||60,zg=+CFG().zielGewinn||0;
+  if(!lp)return{c:'#374151',bg:'#e5e7eb',t:'Preis fehlt',h:'Kein Listenpreis eingetragen. Mindest-Verkaufspreis für '+eur(zg)+' Gewinn: '+eur(mv)+'.',mv,lp,tage};
+  const pr=profit(v,lp,v.steuer),g=Math.round(pr.gewinn);
+  if(lp<mv)return{c:'#991b1b',bg:'#fee2e2',t:'Unter Mindestpreis',h:'Listenpreis '+eur(lp)+' liegt unter dem Mindestpreis '+eur(mv)+'. Gewinn bei Listenpreis: '+eur(g)+' (Ziel '+eur(zg)+').',mv,lp,tage,g};
+  if(tage>warn)return{c:'#92400e',bg:'#fef3c7',t:'Preis prüfen',h:'Standzeit '+tage+' Tage (Warnung ab '+warn+'). Preis darf bis '+eur(mv)+' sinken, das sind '+eur(lp-mv)+' Spielraum. Gewinn bei Listenpreis: '+eur(g)+'.',mv,lp,tage,g};
+  return{c:'#065f46',bg:'#d1fae5',t:'Preis ok',h:'Listenpreis '+eur(lp)+', Mindestpreis '+eur(mv)+', Gewinn bei Listenpreis '+eur(g)+', Standzeit '+tage+' Tage.',mv,lp,tage,g};
+}
+const pcTag=p=>p?`<span class="tag" style="white-space:nowrap;background:${p.bg};color:${p.c};border-color:${p.bg}" title="${esc(p.h)}">${p.t}</span>`:'';
+function preisBlock(v){
+  const p=preisCheck(v);if(!p)return '';
+  return `<div style="border:1px solid var(--bd);border-radius:8px;padding:10px;margin:10px 0">${pcTag(p)} <span style="font-size:13px">${esc(p.h)}</span>
+  <div class="hint">Der Mindestpreis ist der Listenpreis (brutto), bei dem nach Steuer und Kosten der Zielgewinn von ${eur(CFG().zielGewinn)} bleibt. Ziel und Standzeit-Warnung stellen Sie unter Einstellungen ein.</div></div>`;
+}
+function preisHomeCard(){
+  const l=VF().filter(aktiv).map(v=>({v,p:preisCheck(v)})).filter(x=>x.p&&x.p.t!=='Preis ok');
+  if(!l.length)return '';
+  return `<div class="card"><h2>Preis-Check (${l.length})</h2>${l.map(x=>`<div style="margin:4px 0">${pcTag(x.p)} ${esc(vName(x.v))} · ${x.p.tage} Tage · Listenpreis ${x.v.lp?eur(x.v.lp):'fehlt'} · Mindestpreis ${eur(x.p.mv)}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('bestand')">Zum Bestand</button></div></div>`;
+}
+function preisCfgCard(){
+  const c=CFG();
+  return `<div class="card"><h2>Preis-Check</h2><div class="g">${F('cfg_tage','Standzeit-Warnung ab (Tage)',c.standWarn,'number')}${F('cfg_zg','Zielgewinn je Fahrzeug (EUR, nach Steuer und Kosten)',c.zielGewinn,'number')}</div>
+  <div class="hint">Daraus berechnet das Programm je Fahrzeug den Mindest-Verkaufspreis und zeigt im Bestand eine Ampel: grün = Preis ok, gelb = Preis prüfen (Standzeit überschritten), rot = Listenpreis unter Mindestpreis.</div>
+  <div class="row"><button class="b" onclick="saveCfg()">Speichern</button></div></div>`;
+}
+function saveCfg(){S.cfg={standWarn:Math.max(1,parseInt(val('cfg_tage'))||60),zielGewinn:Math.max(0,parseFloat(val('cfg_zg'))||0)};save();render();}
+// ---------- Exposé (PDF) ----------
+async function exposeDruck(id){
+  const v=S.vehicles.find(x=>x.id===id);if(!v)return;
+  let fotos=[];try{fotos=(await DB.all()).filter(x=>x.vehId===id&&x.kind==='Foto'&&x.type&&x.type.startsWith('image/')).slice(0,6);}catch(e){}
+  showDoc('EX'+id,()=>docExpose(v,fotos));
+}
+function docExpose(v,fotos){
+  const row=(l,x)=>x?`<tr><td>${l}</td><td>${esc(x)}</td></tr>`:'';
+  const lp=+v.lp||0;
+  const preis=lp?`<table class="sum" style="width:60%;margin-left:auto"><tr><td><b>Preis</b></td><td><b>${eur(lp)}</b></td></tr></table><div class="small" style="text-align:right">${v.steuer==='regel'?'inkl. 19 % MwSt':'Differenzbesteuert nach § 25a UStG, MwSt wird nicht ausgewiesen'}</div>`:'<p><b>Preis auf Anfrage</b></p>';
+  return `<div class="page">${sellerHead()}<h1>${esc(v.marke)} ${esc(v.modell)}</h1><div class="small">${esc(v.art||'')}${v.ez?' · Erstzulassung '+dt(v.ez):''}${v.km?' · '+esc(v.km)+' km':''}</div>
+  ${fotos.length?`<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:12px 0">${fotos.map(f=>`<img src="${f.data}" alt="" style="width:100%;height:170px;object-fit:cover;border-radius:3px">`).join('')}</div>`:''}
+  <h4>Fahrzeugdaten</h4><table class="k">${row('Fahrzeugart',v.art)}${row('Erstzulassung',v.ez?dt(v.ez):'')}${row('Kilometerstand',v.km?v.km+' km':'')}${row('Leistung',v.kw?v.kw+' kW':'')}${row('Kraftstoff',v.kraft)}${row('Farbe',v.farbe)}${row('HU bis',v.hu?dt(v.hu):'')}${row('Vorbesitzer',v.vb)}${row('Schlüssel',v.keys)}${row('Unfallschäden',v.unfall)}</table>
+  ${v.expo?`<h4>Ausstattung und Hinweise</h4><p style="white-space:pre-wrap">${esc(v.expo)}</p>`:''}
+  ${preis}
+  <p class="small">Zwischenverkauf und Irrtum vorbehalten. Alle Angaben ohne Gewähr, maßgeblich ist der Kaufvertrag. Die Sachmängelhaftung richtet sich nach dem Kaufvertrag.</p>
+  <p class="small">Fragen und Besichtigung: ${esc(S.settings.firma)}, ${esc(S.settings.strasse)}, ${esc(S.settings.plz)} ${esc(S.settings.ort)}, Tel. ${esc(S.settings.tel)}, ${esc(S.settings.email)}</p></div>`;
+}
 function bTable(l){
-  return `<table><tr><th>Nr.</th><th>Fahrzeug</th><th>km</th><th>Tage</th><th>EK ${PM==='netto'?'netto':'brutto'}</th><th>Kosten</th><th>Listenpreis</th><th>Status</th><th></th></tr>
-  ${l.map(v=>`<tr><td>${v.nr}</td><td>${esc(vName(v))}</td><td>${esc(v.km)}</td><td style="${aktiv(v)&&vDays(v)>60?'color:var(--wa);font-weight:600':''}">${vDays(v)}</td><td>${eur(ekV(v))}</td><td>${eur(vKosten(v))}</td><td>${v.lp?eur(v.lp):''}</td><td><span class="tag">${v.status}</span></td><td><button class="b s sm" onclick="detailId='${v.id}';render()">Details</button></td></tr>`).join('')||'<tr><td colspan="9">Keine Fahrzeuge.</td></tr>'}</table>`;
+  return `<table><tr><th>Nr.</th><th>Fahrzeug</th><th>km</th><th>Tage</th><th>EK ${PM==='netto'?'netto':'brutto'}</th><th>Kosten</th><th>Listenpreis</th><th>Mindest-VK</th><th>Preis-Check</th><th>Status</th><th></th></tr>
+  ${l.map(v=>`<tr><td>${v.nr}</td><td>${esc(vName(v))}</td><td>${esc(v.km)}</td><td style="${aktiv(v)&&vDays(v)>60?'color:var(--wa);font-weight:600':''}">${vDays(v)}</td><td>${eur(ekV(v))}</td><td>${eur(vKosten(v))}</td><td>${v.lp?eur(v.lp):''}</td><td>${aktiv(v)?eur(minVK(v)):''}</td><td>${pcTag(preisCheck(v))}</td><td><span class="tag">${v.status}</span></td><td><button class="b s sm" onclick="detailId='${v.id}';render()">Details</button></td></tr>`).join('')||'<tr><td colspan="11">Keine Fahrzeuge.</td></tr>'}</table>`;
 }
 function bRefresh(){$('b_list').innerHTML=bTable(bFiltered());}
 function bestand(){
@@ -1208,9 +1261,10 @@ function vehDetail(){
   return `<div class="card"><div class="row" style="margin:0 0 10px"><button class="b s sm" onclick="detailId=null;render()">Zurück zur Liste</button></div>
   <h2>${esc(vName(v))} <span class="tag">${v.status}</span></h2>
   <div class="hint">${v.nr} · ${esc(v.art||'')} · FIN ${esc(v.fin)} · EZ ${dt(v.ez)} · ${esc(v.km)} km · Standzeit ${vDays(v)} Tage · Besteuerung: ${v.steuer==='regel'?'Regel':'Differenz § 25a'}</div>
+  ${preisBlock(v)}
   <h3>Preis und Status</h3><div class="g">${F('d_lp','Listenpreis brutto (Verkaufsziel)',v.lp||'','number','step="0.01"')}
-  ${aktiv(v)?SEL('d_st','Status',[['Bestand','Im Bestand'],['Reserviert','Reserviert']],v.status):''}${F('d_note','Notiz',v.note||'')}</div>
-  <div class="row"><button class="b sm" onclick="saveDetail('${v.id}')">Speichern</button>${aktiv(v)?`<button class="b s sm" onclick="verkaufFuer('${v.id}')">Verkaufen</button>`:''}</div>
+  ${aktiv(v)?SEL('d_st','Status',[['Bestand','Im Bestand'],['Reserviert','Reserviert']],v.status):''}${F('d_note','Notiz',v.note||'')}</div><label style="margin-top:8px">Beschreibung für das Exposé (öffentlich: Ausstattung, Zustand; keine internen Notizen)<textarea id="d_expo">${esc(v.expo||'')}</textarea></label>
+  <div class="row"><button class="b sm" onclick="saveDetail('${v.id}')">Speichern</button>${aktiv(v)?`<button class="b s sm" onclick="verkaufFuer('${v.id}')">Verkaufen</button>`:''}<button class="b s sm" onclick="exposeDruck('${v.id}')">Exposé (PDF)</button></div>
   ${vehAktionen(v)}
   <h3>Fahrzeugdaten nachtragen</h3>
   <div class="hint">Zum Beispiel die FIN, wenn sie erst bei Lieferung vorliegt. Der Wert wird im Fahrzeug und in allen Belegen dazu (Kaufvertrag, Rechnung, Gutschrift) eingetragen und dort mit Datum als Nachtrag vermerkt. Die Belegnummern und Beträge bleiben unverändert.</div>
@@ -1234,7 +1288,7 @@ function vehDetail(){
 }
 function saveDetail(id){
   const v=S.vehicles.find(x=>x.id===id);if(!v)return;
-  v.lp=parseFloat(val('d_lp'))||0;v.note=val('d_note');if($('d_st'))v.status=val('d_st');
+  v.lp=parseFloat(val('d_lp'))||0;v.note=val('d_note');if($('d_expo'))v.expo=val('d_expo');if($('d_st'))v.status=val('d_st');
   save();render();
 }
 function addKosten(id){
@@ -1879,6 +1933,7 @@ function einst0(){
   <p class="hint">Die AGB sind ein allgemeiner Muster-Entwurf für den Gebrauchtwagenhandel. Sie werden beim Erstellen in jeden Kaufvertrag kopiert. Spätere Änderungen betreffen nur neue Verträge. Vor dem Einsatz bitte von einem Rechtsanwalt oder dem Kfz-Verband prüfen lassen.</p>
   <div class="row"><button class="b" onclick="saveSettings()">Speichern</button><button class="b s" onclick="if(confirm('AGB auf Standardtext zurücksetzen?')){$('e_agb').value=AGB_DEFAULT}">AGB zurücksetzen</button></div></div>
   <div class="card" id="synccard">${syCardInner()}</div>
+  ${preisCfgCard()}
   <div class="card"><h2>Sicherung</h2><div class="row"><button class="b s" onclick="exportData()">Daten exportieren</button><label class="b s" style="margin:0;cursor:pointer;display:inline-block;padding:9px 16px;border-radius:6px;border:1px solid var(--bd)">Daten importieren<input type="file" accept=".json" style="display:none" onchange="importData(this.files[0])"></label></div></div>`;
 }
 function uploadLogo(f){
