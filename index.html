@@ -202,6 +202,234 @@ async function akteAdd(vehId){
   e.value='';loadAkte(vehId);
 }
 
+// ---------- Dokumentenscanner (Kamera, Ecken, Entzerren, PDF) ----------
+const SC_ARTEN=['Ausweis','Fahrzeugschein','Rechnung','Kaufvertrag','Gutachten','Foto','Vollmacht','Kontoauszug / IBAN-Nachweis','Sonstiges'];
+const scCat=a=>({'Ausweis':'kunden','Kontoauszug / IBAN-Nachweis':'kunden','Fahrzeugschein':'fahrzeuge','Gutachten':'fahrzeuge','Foto':'fahrzeuge','Rechnung':'ankauf','Kaufvertrag':'verkauf'})[a]||'sonst';
+const scSafe=s=>String(s||'').replace(/[\/\\:*?"<>|_\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,60);
+let SC=null;
+const scEl=()=>$('scn')||(()=>{const d=document.createElement('div');d.id='scn';d.style.cssText='position:fixed;inset:0;background:#111;color:#fff;z-index:60;display:none;flex-direction:column;overflow:auto;padding:12px;gap:10px';document.body.appendChild(d);return d;})();
+function scanOpen(own){
+  if(own.needConsent&&!own.consent){alert('Bitte zuerst die Einwilligung des Kunden bestätigen (Häkchen setzen).');return;}
+  SC={own,pages:[],stream:null};scEl().style.display='flex';scCam();
+}
+function scStop(){if(SC&&SC.stream){SC.stream.getTracks().forEach(t=>t.stop());SC.stream=null;}}
+function scClose(){scStop();SC=null;const e=scEl();e.style.display='none';e.innerHTML='';}
+const scBtn='class="b" style="margin:4px 4px 0 0"',scBtn2='class="b s" style="margin:4px 4px 0 0"';
+async function scCam(){
+  scStop();
+  scEl().innerHTML=`<div style="font-size:16px"><b>Dokument scannen</b> · Seite ${SC.pages.length+1}${SC.pages.length?' (bisher '+SC.pages.length+')':''}</div>
+  <video id="scv" playsinline autoplay muted style="width:100%;max-height:62vh;background:#000;border-radius:8px;object-fit:contain"></video>
+  <div id="scmsg" style="font-size:12px;color:#bbb">Dokument flach auf einen dunklen Untergrund legen, gut ausleuchten, ganz ins Bild nehmen.</div>
+  <div class="row"><button ${scBtn} id="scshot" onclick="scShot()">Aufnehmen</button><label ${scBtn2} style="cursor:pointer">Foto/Datei wählen<input type="file" accept="image/*" style="display:none" onchange="scFile(this)"></label>${SC.pages.length?`<button ${scBtn} onclick="scFinish()">Fertig (${SC.pages.length} Seite${SC.pages.length>1?'n':''})</button>`:''}<button ${scBtn2} onclick="scClose()">Abbrechen</button></div>`;
+  try{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('keine Kamera');
+    SC.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:2560},height:{ideal:1440}},audio:false});
+    const v=$('scv');if(v){v.srcObject=SC.stream;}
+  }catch(e){const m=$('scmsg');if(m)m.textContent='Kamera nicht verfügbar ('+(e.message||e)+'). Bitte „Foto/Datei wählen“ nutzen, auf dem iPhone mit „Dokumente scannen“ oder „Foto aufnehmen“.';const b=$('scshot');if(b)b.style.display='none';}
+}
+function scShot(){
+  const v=$('scv');if(!v||!v.videoWidth){alert('Kamerabild noch nicht bereit.');return;}
+  const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);scStop();scEdit(c);
+}
+function scFile(inp){
+  const f=inp.files&&inp.files[0];if(!f)return;
+  const im=new Image();im.onload=()=>{const sc=Math.min(1,2400/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*sc);c.height=Math.round(im.naturalHeight*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);scStop();scEdit(c);};
+  im.onerror=()=>alert('Bild nicht lesbar.');im.src=URL.createObjectURL(f);
+}
+// automatische Ecken: helle Papierfläche auf dunklerem Grund
+function scAuto(cv){
+  const s=Math.min(1,320/Math.max(cv.width,cv.height)),w=Math.max(8,Math.round(cv.width*s)),h=Math.max(8,Math.round(cv.height*s));
+  const t=document.createElement('canvas');t.width=w;t.height=h;const x=t.getContext('2d');x.drawImage(cv,0,0,w,h);const d=x.getImageData(0,0,w,h).data;
+  const g=new Uint8Array(w*h),hist=new Array(256).fill(0);
+  for(let i=0;i<w*h;i++){const v=(d[i*4]*0.3+d[i*4+1]*0.59+d[i*4+2]*0.11)|0;g[i]=v;hist[v]++;}
+  let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];let wB=0,sB=0,best=0,thr=128;
+  for(let i=0;i<256;i++){wB+=hist[i];if(!wB)continue;const wF=w*h-wB;if(!wF)break;sB+=i*hist[i];const mB=sB/wB,mF=(sum-sB)/wF,vb=wB*wF*(mB-mF)*(mB-mF);if(vb>best){best=vb;thr=i;}}
+  let cnt=0,tl=[1e9,0,0],br=[-1e9,0,0],tr=[-1e9,0,0],bl=[1e9,0,0];
+  for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++){if(g[y*w+xx]<=thr)continue;cnt++;const a=xx+y,b=xx-y;
+    if(a<tl[0])tl=[a,xx,y];if(a>br[0])br=[a,xx,y];if(b>tr[0])tr=[b,xx,y];if(b<bl[0])bl=[b,xx,y];}
+  const frac=cnt/(w*h),k=1/s;
+  if(frac<0.12||frac>0.97)return[[cv.width*0.06,cv.height*0.06],[cv.width*0.94,cv.height*0.06],[cv.width*0.94,cv.height*0.94],[cv.width*0.06,cv.height*0.94]];
+  return[[tl[1]*k,tl[2]*k],[tr[1]*k,tr[2]*k],[br[1]*k,br[2]*k],[bl[1]*k,bl[2]*k]];
+}
+function scEdit(cv){
+  SC.src=cv;SC.c=scAuto(cv);
+  scEl().innerHTML=`<div style="font-size:16px"><b>Ecken anpassen</b></div><div style="font-size:12px;color:#bbb">Ziehen Sie die vier Punkte auf die Ecken des Dokuments.</div>
+  <canvas id="sce" style="width:100%;max-height:68vh;touch-action:none;border-radius:8px;background:#000;object-fit:contain"></canvas>
+  <div class="row"><button ${scBtn} onclick="scApply()">Zuschneiden und entzerren</button><button ${scBtn2} onclick="scCam()">Neu aufnehmen</button><button ${scBtn2} onclick="scClose()">Abbrechen</button></div>`;
+  const e=$('sce'),mx=1000,s=Math.min(1,mx/Math.max(cv.width,cv.height));e.width=Math.round(cv.width*s);e.height=Math.round(cv.height*s);SC.es=s;
+  const draw=()=>{const x=e.getContext('2d');x.drawImage(cv,0,0,e.width,e.height);x.strokeStyle='#4af';x.lineWidth=3;x.beginPath();SC.c.forEach(([a,b],i)=>{i?x.lineTo(a*s,b*s):x.moveTo(a*s,b*s);});x.closePath();x.stroke();SC.c.forEach(([a,b])=>{x.fillStyle='rgba(68,170,255,.85)';x.beginPath();x.arc(a*s,b*s,16,0,7);x.fill();});};
+  let drag=-1;const pos=ev=>{const r=e.getBoundingClientRect();return[(ev.clientX-r.left)*e.width/r.width/s,(ev.clientY-r.top)*e.height/r.height/s];};
+  e.onpointerdown=ev=>{const[p,q]=pos(ev);let bd=1e9;SC.c.forEach(([a,b],i)=>{const dd=(a-p)**2+(b-q)**2;if(dd<bd){bd=dd;drag=i;}});e.setPointerCapture(ev.pointerId);};
+  e.onpointermove=ev=>{if(drag<0)return;const[p,q]=pos(ev);SC.c[drag]=[Math.max(0,Math.min(cv.width,p)),Math.max(0,Math.min(cv.height,q))];draw();};
+  e.onpointerup=()=>{drag=-1;};draw();
+}
+function scHomog(dst,src){
+  const A=[];for(let i=0;i<4;i++){const[u,v]=dst[i],[x,y]=src[i];A.push([u,v,1,0,0,0,-u*x,-v*x,x]);A.push([0,0,0,u,v,1,-u*y,-v*y,y]);}
+  for(let c=0;c<8;c++){let p=c;for(let r=c+1;r<8;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];for(let r=0;r<8;r++){if(r===c)continue;const f=A[r][c]/A[c][c];for(let k=c;k<9;k++)A[r][k]-=f*A[c][k];}}
+  return A.map((r,i)=>r[8]/r[i]);
+}
+function scWarp(cv,c){
+  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  let W=Math.max(dist(c[0],c[1]),dist(c[3],c[2])),H=Math.max(dist(c[0],c[3]),dist(c[1],c[2]));
+  const k=Math.min(1,1800/Math.max(W,H,1));W=Math.max(50,Math.round(W*k));H=Math.max(50,Math.round(H*k));
+  const h=scHomog([[0,0],[W,0],[W,H],[0,H]],c),sx=cv.getContext('2d').getImageData(0,0,cv.width,cv.height),sd=sx.data,sw=cv.width,sh=cv.height;
+  const out=document.createElement('canvas');out.width=W;out.height=H;const ox=out.getContext('2d'),od=ox.createImageData(W,H),dd=od.data;
+  for(let v=0;v<H;v++)for(let u=0;u<W;u++){
+    const den=h[6]*u+h[7]*v+1,x=(h[0]*u+h[1]*v+h[2])/den,y=(h[3]*u+h[4]*v+h[5])/den,o=(v*W+u)*4;
+    if(x<0||y<0||x>=sw-1||y>=sh-1){dd[o]=dd[o+1]=dd[o+2]=255;dd[o+3]=255;continue;}
+    const x0=x|0,y0=y|0,fx=x-x0,fy=y-y0,i00=(y0*sw+x0)*4,i10=i00+4,i01=i00+sw*4,i11=i01+4;
+    for(let ch=0;ch<3;ch++)dd[o+ch]=sd[i00+ch]*(1-fx)*(1-fy)+sd[i10+ch]*fx*(1-fy)+sd[i01+ch]*(1-fx)*fy+sd[i11+ch]*fx*fy;
+    dd[o+3]=255;
+  }
+  ox.putImageData(od,0,0);return out;
+}
+function scFilter(cv,mode){
+  if(mode==='farbe')return cv;
+  const W=cv.width,H=cv.height,x=cv.getContext('2d'),id=x.getImageData(0,0,W,H),d=id.data;
+  const g=new Float32Array(W*H);for(let i=0;i<W*H;i++)g[i]=d[i*4]*0.3+d[i*4+1]*0.59+d[i*4+2]*0.11;
+  let bg=null;
+  if(mode==='dokument'){
+    const sw=Math.max(2,Math.round(W/24)),sh=Math.max(2,Math.round(H/24)),t=document.createElement('canvas');t.width=sw;t.height=sh;t.getContext('2d').drawImage(cv,0,0,sw,sh);
+    const t2=document.createElement('canvas');t2.width=W;t2.height=H;const c2=t2.getContext('2d');c2.imageSmoothingEnabled=true;c2.drawImage(t,0,0,W,H);const bd=c2.getImageData(0,0,W,H).data;
+    bg=new Float32Array(W*H);for(let i=0;i<W*H;i++)bg[i]=Math.max(60,bd[i*4]*0.3+bd[i*4+1]*0.59+bd[i*4+2]*0.11);
+  }
+  for(let i=0;i<W*H;i++){
+    let v=g[i];if(bg)v=Math.min(255,v/bg[i]*235);
+    v=Math.max(0,Math.min(255,(v-(bg?110:40))*(255/((bg?235:215)-(bg?110:40)))));
+    d[i*4]=d[i*4+1]=d[i*4+2]=v;
+  }
+  x.putImageData(id,0,0);return cv;
+}
+function scApply(){
+  SC.warped=scWarp(SC.src,SC.c);SC.mode='dokument';scPreview();
+}
+function scPreview(){
+  const base=SC.warped,cp=document.createElement('canvas');cp.width=base.width;cp.height=base.height;cp.getContext('2d').drawImage(base,0,0);
+  const fin=scFilter(cp,SC.mode);SC.cur=fin;
+  scEl().innerHTML=`<div style="font-size:16px"><b>Seite ${SC.pages.length+1}</b> prüfen</div>
+  <div class="row"><button ${SC.mode==='dokument'?scBtn:scBtn2} onclick="SC.mode='dokument';scPreview()">Dokument (S/W, scharf)</button><button ${SC.mode==='grau'?scBtn:scBtn2} onclick="SC.mode='grau';scPreview()">Graustufen</button><button ${SC.mode==='farbe'?scBtn:scBtn2} onclick="SC.mode='farbe';scPreview()">Farbe</button></div>
+  <div style="background:#000;border-radius:8px;text-align:center"><img id="scpv" style="max-width:100%;max-height:58vh"></div>
+  <div class="row"><button ${scBtn} onclick="scAdd(false)">Fertig, speichern</button><button ${scBtn2} onclick="scAdd(true)">Weitere Seite</button><button ${scBtn2} onclick="scEdit(SC.src)">Ecken ändern</button><button ${scBtn2} onclick="scClose()">Abbrechen</button></div>`;
+  $('scpv').src=fin.toDataURL('image/jpeg',0.85);
+}
+function scAdd(more){
+  const c=SC.cur;SC.pages.push({url:c.toDataURL('image/jpeg',0.85),w:c.width,h:c.height});SC.warped=null;SC.src=null;
+  if(more)scCam();else scFinish();
+}
+// minimales PDF aus JPEG-Seiten
+function pdfFromJpegs(pages){
+  const enc=new TextEncoder(),parts=[],offs=[];let len=0;
+  const push=b=>{const u=typeof b==='string'?enc.encode(b):b;parts.push(u);len+=u.length;};
+  const obj=(n,s)=>{offs[n]=len;push(s);};
+  const nP=pages.length;push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1,'1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  obj(2,'2 0 obj\n<< /Type /Pages /Count '+nP+' /Kids ['+pages.map((_,i)=>(3+i*3)+' 0 R').join(' ')+'] >>\nendobj\n');
+  pages.forEach((p,i)=>{
+    const pw=595,ph=Math.round(595*p.h/p.w),n=3+i*3,jb=Uint8Array.from(atob(p.url.split(',')[1]),ch=>ch.charCodeAt(0)),cs='q '+pw+' 0 0 '+ph+' 0 0 cm /Im0 Do Q';
+    obj(n,n+' 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+pw+' '+ph+'] /Resources << /XObject << /Im0 '+(n+2)+' 0 R >> >> /Contents '+(n+1)+' 0 R >>\nendobj\n');
+    obj(n+1,(n+1)+' 0 obj\n<< /Length '+cs.length+' >>\nstream\n'+cs+'\nendstream\nendobj\n');
+    obj(n+2,(n+2)+' 0 obj\n<< /Type /XObject /Subtype /Image /Width '+p.w+' /Height '+p.h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jb.length+' >>\nstream\n');push(jb);push('\nendstream\nendobj\n');
+  });
+  const total=3+nP*3,xr=len;let x='xref\n0 '+total+'\n0000000000 65535 f \n';
+  for(let i=1;i<total;i++)x+=String(offs[i]).padStart(10,'0')+' 00000 n \n';
+  push(x+'trailer\n<< /Size '+total+' /Root 1 0 R >>\nstartxref\n'+xr+'\n%%EOF');
+  const out=new Uint8Array(len);let o=0;for(const u of parts){out.set(u,o);o+=u.length;}return out;
+}
+function u8ToDataUrl(u,mime){let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return 'data:'+mime+';base64,'+btoa(s);}
+function scFinish(){
+  scStop();const own=SC.own,def=own.art||'Sonstiges';
+  scEl().innerHTML=`<div style="font-size:16px"><b>${SC.pages.length} Seite${SC.pages.length>1?'n':''} gescannt</b></div>
+  <div style="display:flex;gap:6px;overflow:auto">${SC.pages.map(p=>`<img src="${p.url}" style="height:110px;border-radius:4px">`).join('')}</div>
+  <div class="g" style="color:#000"><label style="color:#fff">Art des Dokuments<select id="scart" onchange="scNameUpd()">${SC_ARTEN.map(a=>`<option ${a===def?'selected':''}>${esc(a)}</option>`).join('')}</select></label>
+  <label style="color:#fff">Zugehörig zu (Ordnername)<input id="scsub" value="${esc(own.sub||'')}" oninput="scNameUpd()"></label></div>
+  <div id="scinfo" style="font-size:12px;color:#bbb"></div>
+  <div class="row"><button ${scBtn} onclick="scSave()">Speichern</button><button ${scBtn2} id="scocr" onclick="scOcr()">Fahrzeugschein auslesen</button><button ${scBtn2} onclick="scCam()">Weitere Seite</button><button ${scBtn2} onclick="scClose()">Abbrechen</button></div>
+  <div id="scres" style="font-size:13px"></div>`;
+  scNameUpd();
+}
+function scName(){
+  const art=$('scart').value,cat=scCat(art),sub=scSafe($('scsub').value),f=SC.own.fid||'j';
+  return{art,cat,sub,fid:f,file:'AJ_'+f.toUpperCase()+'_'+cat+'_'+sub+'_'+scSafe(art)+'_'+today()+'.pdf'};
+}
+function scNameUpd(){
+  const n=scName();const c={kunden:'04 Kunden',fahrzeuge:'05 Fahrzeuge',ankauf:'02 Ankauf',verkauf:'03 Verkauf',sonst:'06 Sonstiges'}[n.cat];
+  $('scinfo').innerHTML='Ordner: <b>'+esc(n.fid==='g'?'Gutenberg':'Jung')+' / '+c+(n.sub?' / '+esc(n.sub):'')+'</b><br>Dateiname: '+esc(n.file);
+  const b=$('scocr');if(b)b.style.display=n.art==='Fahrzeugschein'?'':'none';
+}
+async function scSave(){
+  const n=scName();let bytes;
+  if(n.art==='Ausweis'&&!SC.own.consent&&!confirm('Ausweis nur mit Einwilligung des Kunden erfassen. Liegt sie vor?'))return;
+  bytes=pdfFromJpegs(SC.pages);const own=SC.own,res=[];
+  const file=new File([bytes],n.file,{type:'application/pdf'});
+  // 1) Mac/Windows: direkt in den Ablage-Ordner (iCloud, falls Dokumente-Sync aktiv)
+  if(window.hausMail&&hausMail.scanSave){
+    try{const r=await hausMail.scanSave({fid:n.fid,cat:n.cat,sub:n.sub,name:n.file.replace(/^AJ_[^_]*_[^_]*_[^_]*_/,''),data:u8ToDataUrl(bytes,'application/pdf')});res.push(r&&r.ok?'In Ablage-Ordner gespeichert: '+r.ziel:'Ablage-Ordner: '+(r&&r.error));}catch(e){res.push('Ablage-Ordner: '+e.message);}
+  }else if(navigator.canShare&&navigator.canShare({files:[file]})){
+    // 2) iPhone: Teilen-Dialog → „In Dateien sichern“ (iCloud Drive). Der Mac sortiert nach dem Dateinamen automatisch ein.
+    try{await navigator.share({files:[file],title:n.file});res.push('An „Dateien“ / iCloud übergeben.');}catch(e){res.push(e&&e.name==='AbortError'?'Teilen abgebrochen.':'Teilen nicht möglich: '+e.message);}
+  }else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=n.file;a.click();res.push('Datei heruntergeladen.');}
+  // 3) immer auch in der App ablegen (Fahrzeugakte oder Kundenakte)
+  try{await DB.put({id:uid(),vehId:own.vehId,kind:n.art,name:n.file.replace(/^AJ_[^_]*_[^_]*_[^_]*_/,''),type:'application/pdf',data:u8ToDataUrl(bytes,'application/pdf'),date:today(),consent:own.consent?today():'',delBis:own.delBis||''});res.push('In der App abgelegt.');}catch(e){res.push('App-Ablage: '+e.message);}
+  $('scres').innerHTML=res.map(esc).join('<br>')+'<br><button '+scBtn+' onclick="scDone()">Schließen</button>';
+}
+function scDone(){const own=SC.own;scClose();if(own.vehId&&String(own.vehId)[0]==='K')loadKAkte(own.vehId.slice(1));else loadAkte(own.vehId);}
+// Fahrzeugschein auslesen (Tesseract im Browser, wird beim ersten Mal nachgeladen)
+async function scOcr(){
+  const r=$('scres');r.textContent='Lese Fahrzeugschein … beim ersten Mal wird die Texterkennung geladen (einige MB, Internet nötig).';
+  try{
+    if(!window.Tesseract)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>no(new Error('Texterkennung konnte nicht geladen werden'));document.head.appendChild(s);});
+    const o=await Tesseract.recognize(SC.pages[0].url,'deu');const p=ocrFz(o.data.text);
+    r.innerHTML=`<b>Erkannt (bitte prüfen):</b><div class="g" style="color:#000">${['fin:FIN','kz:Kennzeichen','ez:Erstzulassung (TT.MM.JJJJ)','hsn:HSN','tsn:TSN'].map(x=>{const[k,l]=x.split(':');return `<label style="color:#fff">${l}<input id="oc_${k}" value="${esc(p[k]||'')}"></label>`;}).join('')}</div>
+    ${$('n_fin')?`<button ${scBtn} onclick="scTake()">In die Felder des Fahrzeugs übernehmen</button>`:'<div style="color:#bbb">Zum Übernehmen den Scan beim Fahrzeug im Bestand starten.</div>'}`;
+  }catch(e){r.textContent='Auslesen nicht möglich: '+(e.message||e);}
+}
+function ocrFz(t){
+  const T=String(t||'').toUpperCase(),o={};
+  const tok=T.split(/[^A-Z0-9]+/).filter(Boolean),cands=[];
+  tok.forEach((x,i)=>{cands.push(x);if(tok[i+1])cands.push(x+tok[i+1]);if(tok[i+1]&&tok[i+2])cands.push(x+tok[i+1]+tok[i+2]);});
+  const fin=cands.map(x=>x.replace(/O/g,'0')).find(x=>/^[A-HJ-NPR-Z0-9]{17}$/.test(x)&&(x.match(/\d/g)||[]).length>=5);if(fin)o.fin=fin;
+  const kz=T.match(/\b[A-ZÄÖÜ]{1,3}[\s-]{1,2}[A-Z]{1,2}[\s-]?\d{1,4}[EH]?\b/);if(kz)o.kz=kz[0].replace(/\s+/g,' ').replace(/-/g,' ').trim();
+  const ez=T.match(/\b(\d{2})\.(\d{2})\.(\d{4})\b/);if(ez)o.ez=ez[0];
+  const ht=T.match(/\b(\d{4})\s*[\/ ]\s*([A-Z0-9]{3})\b/);if(ht){o.hsn=ht[1];o.tsn=ht[2];}
+  return o;
+}
+function scTake(){
+  const g=k=>($('oc_'+k)||{}).value||'';
+  if(g('fin')&&$('n_fin'))$('n_fin').value=g('fin');if(g('kz')&&$('n_kz'))$('n_kz').value=g('kz');
+  const e=g('ez').match(/^(\d{2})\.(\d{2})\.(\d{4})$/);if(e&&$('n_ez'))$('n_ez').value=e[3]+'-'+e[2]+'-'+e[1];
+  if((g('hsn')||g('tsn'))&&$('n_hsn'))$('n_hsn').value=g('hsn')+(g('tsn')?'/'+g('tsn'):'');
+  $('scres').innerHTML+='<div>Übernommen. Bitte oben im Fahrzeug auf „Nachtragen“ klicken, nachdem Sie die Werte geprüft haben.</div>';
+}
+// Kundenunterlagen
+async function loadKAkte(cid){
+  const el=$('kakte');if(!el)return;
+  try{
+    const l=(await DB.all()).filter(x=>x.vehId==='K'+cid),t=today();
+    el.innerHTML=l.length?`<table><tr><th>Art</th><th>Datei</th><th>Datum</th><th>Einwilligung</th><th>Löschen bis</th><th></th></tr>${l.map(x=>`<tr><td>${esc(x.kind)}</td><td>${esc(x.name)}</td><td>${dt(x.date)}</td><td>${x.consent?'ja, '+dt(x.consent):'–'}</td><td style="${x.delBis&&x.delBis<t?'color:var(--wa);font-weight:600':''}">${x.delBis?dt(x.delBis)+(x.delBis<t?' (überfällig)':''):'–'}</td><td><button class="b sm" onclick="akteOpen('${x.id}')">Öffnen</button> <button class="b s sm" onclick="kakteDel('${x.id}','${cid}')">Löschen</button></td></tr>`).join('')}</table>`:'<span class="hint">Noch keine Unterlagen.</span>';
+  }catch(e){el.innerHTML='<span class="hint">Dateispeicher im Browser nicht verfügbar.</span>';}
+}
+async function kakteDel(id,cid){if(confirm('Unterlage löschen?')){await DB.del(id);loadKAkte(cid);}}
+function kundenUnterlagen(c){
+  const f=(c.fid||S.cur||'j');
+  return `<div class="card"><h3>Unterlagen des Kunden (Ausweis, Fahrzeugschein, IBAN-Nachweis)</h3>
+  <div class="g">${SEL('ku_art','Art',SC_ARTEN.map(a=>[a,a]),'Fahrzeugschein')}${F('ku_del','Löschen bis (Ausweis: nach Abwicklung)',addDays(today(),90),'date')}</div>
+  <label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="ku_cons"> Der Kunde hat der Aufnahme und Speicherung ausdrücklich zugestimmt (Zweck: Vertragsabwicklung).</label>
+  <div class="row"><button class="b" onclick="kuScan('${c.id}')">Dokument scannen</button></div>
+  <div class="hint">Ausweiskopien nur mit Einwilligung und nur solange nötig. Eine Bankkarte bitte nicht erfassen, die IBAN genügt (Kontoauszug oder Beleg).</div>
+  <div id="kakte" style="margin-top:8px"></div></div>`;
+}
+function kuScan(cid){
+  const c=S.contacts.find(x=>x.id===cid);if(!c)return;
+  const art=val('ku_art'),cons=$('ku_cons').checked;
+  if((art==='Ausweis'||art==='Kontoauszug / IBAN-Nachweis')&&!cons){alert('Bitte zuerst die Einwilligung des Kunden bestätigen (Häkchen setzen).');return;}
+  scanOpen({vehId:'K'+cid,sub:c.name,art,fid:S.cur||'j',consent:cons,delBis:val('ku_del'),needConsent:false});
+}
+function akteScan(vehId){
+  const v=S.vehicles.find(x=>x.id===vehId);if(!v)return;
+  const art=val('ak_kind')==='Dokument'?'Sonstiges':val('ak_kind');
+  scanOpen({vehId,sub:vName(v),art,fid:v.efid||S.cur||'j',consent:false,needConsent:false});
+}
+
 // ---------- Anzeige von Belegen, Unterschrift am Bildschirm ----------
 let curDoc=null,curRender=null;
 const curHtml=()=>withFirm(fidOf(curDoc),curRender);
@@ -244,7 +472,7 @@ function render(){
   {const c=S.cur||'j';$('h1').textContent=firm(c).firma;$('firmsw').innerHTML=[['j','Autohaus Jung'],['g','Autohaus Gutenberg']].map(([k,n])=>`<button class="${k===c?'on':''}" onclick="setFirm('${k}')">${n}</button>`).join('');document.title=n0(c);}
   $('nav').innerHTML=tabsNow().map(([k,n])=>`<button class="${k===tab?'on':''}" onclick="go('${k}')">${n}</button>`).join('');
   $('main').innerHTML=({home,ankauf,verkauf,bestand,leads,kunden,belege,auswertung,post,einst})[tab]();
-  if(tab==='ankauf'){ankaufUpd();ankaufPre();kalkInit();}if(tab==='verkauf'){vehChanged();verkaufPre();}if(tab==='bestand'&&detailId)loadAkte(detailId);
+  if(tab==='ankauf'){ankaufUpd();ankaufPre();kalkInit();}if(tab==='verkauf'){vehChanged();verkaufPre();}if(tab==='bestand'&&detailId)loadAkte(detailId);if(tab==='kunden'&&kundeHist)loadKAkte(kundeHist);
 }
 const F=(id,l,v='',t='text',x='')=>`<label>${l}<input id="${id}" type="${t}" value="${esc(v)}" ${x}></label>`;
 const SEL=(id,l,o,v='',x='')=>`<label>${l}<select id="${id}" ${x}>${o.map(([a,b])=>`<option value="${esc(a)}" ${a===v?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`;
@@ -839,7 +1067,7 @@ function vehDetail(){
   <div class="hint">Den Beleg (Rechnung, Quittung) legen Sie unten in der Fahrzeugakte mit Art „Rechnung“ ab. In die Gewinnrechnung geht der Nettobetrag ein. Gebühren ohne MwSt (Zulassungsstelle) mit 0 % erfassen.</div>
   <h3>Fahrzeugakte: Fotos und Dokumente</h3><div id="akte" style="margin-bottom:8px"></div>
   <div class="g">${SEL('ak_kind','Art',[['Foto','Foto'],['Fahrzeugschein','Fahrzeugschein / Zulassung'],['Ausweis','Ausweis (nur mit Einwilligung)'],['Rechnung','Rechnung / Zollbescheid'],['Gutachten','Gutachten / HU-Bericht'],['Dokument','Sonstiges Dokument']],'Foto')}<label>Dateien<input type="file" id="ak_file" multiple accept="image/*,application/pdf"></label></div>
-  <div class="row"><button class="b s sm" onclick="akteAdd('${v.id}')">Dateien speichern</button></div>
+  <div class="row"><button class="b s sm" onclick="akteAdd('${v.id}')">Dateien speichern</button> <button class="b sm" onclick="akteScan('${v.id}')">Dokument scannen</button></div>
   <div class="hint">Die Dateien liegen im Browser dieses Rechners (nicht in der Cloud) und sind in der Sicherung enthalten. Fotos werden verkleinert, PDFs bis 10 MB.</div>
   <h3>Kalkulation</h3><table class="k2"><tr><td>Einkaufspreis${ekLbl(v)}</td><td>${eur(ekV(v))}</td></tr><tr><td>Kosten</td><td>${eur(k)}</td></tr><tr><td>Gesamtkosten</td><td>${eur(ekV(v)+k)}</td></tr>
   ${pr?`<tr><td>Listenpreis</td><td>${eur(lp)}</td></tr><tr><td>Steuer bei Verkauf zum Listenpreis ${v.steuer==='regel'?'(19 % USt)':'(Differenzsteuer § 25a)'}</td><td>${eur(pr.steuer)}</td></tr><tr><td><b>Erwarteter Gewinn</b></td><td><b>${eur(pr.gewinn)}</b></td></tr>`:'<tr><td colspan="2" class="hint">Listenpreis eintragen, dann erscheint die erwartete Marge.</td></tr>'}</table>
@@ -1056,6 +1284,7 @@ function kundeDetail(){
   return `<div class="card"><div class="row" style="margin:0 0 10px"><button class="b s sm" onclick="kundeHist=null;render()">Zurück zu den Kontakten</button></div>
   <h2>${esc(c.name)}</h2><div class="hint">${c.typ==='privat'?'Privatperson':'Unternehmer'} · ${esc(c.strasse)}, ${esc(c.plz)} ${esc(c.ort)} · ${esc(c.tel)} ${esc(c.email)}</div></div>
   <div class="kpis"><div class="kpi"><b>${kauf.length}</b><span>Käufe bei uns, ${eur(kauf.reduce((a,d)=>a+d.preis,0))}</span></div><div class="kpi"><b>${ank.length}</b><span>Ankäufe von ihm, ${eur(ank.reduce((a,d)=>a+d.preis,0))}</span></div><div class="kpi"><b>${eur(off)}</b><span>Offen</span></div><div class="kpi"><b>${ld}</b><span>Anfragen / Interessen</span></div></div>
+  ${kundenUnterlagen(c)}
   <div class="card"><h3>Alle Belege</h3><table><tr><th>Nr.</th><th>Art</th><th>Datum</th><th>Fahrzeug</th><th></th></tr>
   ${[...l].reverse().map(d=>`<tr><td>${d.no}</td><td>${tnOf(d)}${d.storniert?' (storniert)':''}</td><td>${dt(d.date)}</td><td>${esc(vName(d.veh))}</td><td><button class="b sm" onclick="openDoc('${d.id}')">Öffnen</button></td></tr>`).join('')||'<tr><td colspan="5">Noch keine Belege.</td></tr>'}</table></div>`;
 }
