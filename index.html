@@ -918,7 +918,7 @@ function ankauf(){
   ${SEL('a_zb2','Zulassungsbescheinigung Teil II',[['original','Original liegt vor'],['bank','Liegt bei der Bank (Finanzierung)'],['fehlt','Fehlt / verloren']],'original')}
   ${SEL('a_fin','Finanzierung / Leasing',[['nein','Keine'],['abgeloest','Ja, bereits abgelöst (Nachweis liegt vor)'],['offen','Ja, noch offen, Ablösung erforderlich']],'nein')}
   ${F('a_abl','Ablösebetrag EUR (falls offen)','','number','step="0.01"')}${F('a_ablbank','Bank / Vertragsnummer')}</div>
-  ${CB('a_p_fin','FIN am Fahrzeug mit Fahrzeugpapieren abgeglichen',false)}${CB('a_p_vm','Vollmacht und Ausweiskopie des Halters liegen vor (falls Verkäufer nicht Halter)',false)}
+  ${CB('a_p_fin','FIN am Fahrzeug mit Fahrzeugpapieren abgeglichen',false)}${CB('a_p_vm','Vollmacht und Ausweiskopie des Halters liegen vor (falls Verkäufer nicht Halter)',false)}${CB('a_p_zb2g','Original der Zulassungsbescheinigung Teil II persönlich geprüft (Stempel, Wasserzeichen)',false)}${CB('a_p_name','Name im Teil II stimmt mit dem Ausweis des Verkäufers überein',false)}${CB('a_p_vb','Eintragungen im Teil II plausibel (letzter Halterwechsel, kein Hinweis auf Strohmann)',false)}<div id="a_eg"></div>
   <h3>Identifizierung (Geldwäschegesetz)</h3><div class="g">
   ${SEL('i_art','Ausweisart',[['Personalausweis','Personalausweis'],['Reisepass','Reisepass'],['Führerschein','Führerschein (nur ergänzend)'],['Aufenthaltstitel','Aufenthaltstitel'],['Handelsregister','Handelsregisterauszug (Firma)']],'Personalausweis')}
   ${F('i_nr','Ausweisnummer')}${F('i_beh','Ausstellende Behörde')}${F('i_gueltig','Gültig bis','','date')}${F('i_geb','Geburtsdatum','','date')}${F('i_gebort','Geburtsort')}${F('i_staat','Staatsangehörigkeit','deutsch')}</div>
@@ -960,7 +960,7 @@ function ankaufUpd(){
    :m==='eingang'?'Der Einkaufsbeleg dokumentiert die Rechnung Ihres Lieferanten. Bei Rechnung mit USt bitte den Bruttobetrag eintragen. Ohne USt-Ausweis gilt das Fahrzeug als differenzbesteuert eingekauft.'
    :m==='ige'?'Bei Netto-Erwerb aus dem EU-Ausland schuldet das Autohaus die Erwerbsteuer (19 %), kann sie aber zugleich als Vorsteuer abziehen. Der Weiterverkauf erfolgt regelbesteuert, nicht differenzbesteuert. Meldung in der Umsatzsteuer-Voranmeldung nötig. Prüfen, ob die Rechnung Ihre USt-IdNr. trägt.'
    :'Bei Einfuhr aus einem Drittland: Einkaufspreis netto plus Zoll. Die Einfuhrumsatzsteuer (19 %) wird zusätzlich fällig und ist als Vorsteuer abziehbar. Der Weiterverkauf erfolgt regelbesteuert. Zollbescheid in die Fahrzeugakte legen. Zulassung nur mit Verzollung und Unbedenklichkeitsnachweisen.';
-  ankaufSF();
+  ankaufSF();egForm();
 }
 function ankaufPre(){
   if(!aPre)return;const a=aPre;aPre=null;
@@ -975,15 +975,13 @@ async function saveAnkauf(){
   let ident=null,pruef=null,zust=null;
   if(m==='ankauf'){
     ident={art:val('i_art'),nr:val('i_nr'),beh:val('i_beh'),gueltig:val('i_gueltig'),geb:val('i_geb'),gebort:val('i_gebort'),staat:val('i_staat')};
-    pruef={halter:val('a_halter'),zb2:val('a_zb2'),fin:val('a_fin'),abl:parseFloat(val('a_abl'))||0,ablbank:val('a_ablbank'),finOk:!!$('a_p_fin').checked,vollm:!!$('a_p_vm').checked};
+    pruef={halter:val('a_halter'),zb2:val('a_zb2'),fin:val('a_fin'),abl:parseFloat(val('a_abl'))||0,ablbank:val('a_ablbank'),finOk:!!$('a_p_fin').checked,vollm:!!$('a_p_vm').checked,zb2g:!!$('a_p_zb2g').checked,name:!!$('a_p_name').checked,vb:!!$('a_p_vb').checked};
     zust={reifen:[val('z_vl'),val('z_vr'),val('z_hl'),val('z_hr')],punkte:ZUST.map((z,i)=>[z,val('z_'+i)]),probe:val('z_probe'),schaeden:val('z_schaeden'),erkl:ERKL.map((e,i)=>[e,!!$('z_e'+i).checked])};
     const bar=val('a_zahl').startsWith('Bar');
     if(bar&&preis>=10000&&!ident.nr){alert('Barzahlung ab 10.000 EUR: Nach dem Geldwäschegesetz muss der Verkäufer identifiziert werden. Bitte die Ausweisdaten erfassen oder eine andere Zahlungsart wählen.');return;}
     if(c.typ==='privat'&&!ident.nr&&!c.ausweis&&!confirm('Keine Ausweisdaten erfasst. Trotzdem fortfahren?'))return;
-    if(pruef.halter==='nein'&&!pruef.vollm&&!confirm('Verkäufer ist nicht Halter und es liegt keine Vollmacht vor. Trotzdem fortfahren?'))return;
-    if(pruef.zb2==='fehlt'&&!confirm('Zulassungsbescheinigung Teil II fehlt. Ohne Teil II ist kein sicherer Eigentumsnachweis möglich. Trotzdem fortfahren?'))return;
-    if(pruef.fin==='offen'&&!confirm('Finanzierung ist noch offen. Zahlung nur gegen Ablösebestätigung der Bank und Teil II. Trotzdem fortfahren?'))return;
     if(pruef.fin==='offen'&&!(pruef.abl>0)){alert('Bitte den Ablösebetrag eintragen.');return;}
+    {const eg=egPruef(pruef,{preis,zahl:val('a_zahl')}).filter(x=>x.l==='r');if(eg.length&&!confirm('Eigentums-Prüfung vor der Auszahlung:\n\n'+eg.map(x=>'• '+x.t).join('\n')+'\n\nTrotzdem fortfahren? Ohne geprüftes Original-Teil II sollte nicht gezahlt werden.'))return;}
     if(!c.ausweis&&ident.nr)c.ausweis=ident.art+' '+ident.nr+(ident.geb?', geb. '+dt(ident.geb):'');
   }
   let zoll=0,eust=0,rnr='',rdat='';
@@ -1212,6 +1210,40 @@ function preisCfgCard(){
   <div class="row"><button class="b" onclick="saveCfg()">Speichern</button></div></div>`;
 }
 function saveCfg(){S.cfg={standWarn:Math.max(1,parseInt(val('cfg_tage'))||60),zielGewinn:Math.max(0,parseFloat(val('cfg_zg'))||0)};save();render();}
+// ---------- Eigentums-Prüfung beim Ankauf ----------
+function egPruef(p,c){
+  const it=[],R=t=>it.push({l:'r',t}),G=t=>it.push({l:'g',t}),O=t=>it.push({l:'o',t}),lg=!!c.legacy,N=(ok,okT,badT)=>ok?O(okT):(lg?G:R)(badT+(lg?' (bei diesem älteren Ankauf nicht dokumentiert)':''));
+  if(p.zb2==='fehlt')R('Teil II fehlt oder ist verloren. Ohne das Original ist kein sicherer Eigentumsnachweis möglich, der gutgläubige Erwerb ist gefährdet.');
+  else if(p.zb2==='bank')G('Teil II liegt bei der Bank. Zahlung nur gegen Ablösebestätigung, das Original kommt nach der Ablösung.');
+  else N(p.zb2g,'Original-Teil II wurde persönlich geprüft (Stempel, Wasserzeichen).','Original-Teil II ist nicht als geprüft bestätigt. Kopie oder Foto genügen nicht (Stempel, Wasserzeichen prüfen).');
+  N(p.finOk,'FIN am Fahrzeug stimmt mit den Papieren überein.','FIN am Fahrzeug nicht mit Teil I und Teil II abgeglichen.');
+  if(p.halter==='ja')O('Verkäufer ist eingetragener Halter.');
+  else if(p.halter==='nein'){if(p.vollm)O('Vollmacht und Ausweiskopie des Halters liegen vor.');else R('Verkäufer ist nicht Halter und es liegt keine Vollmacht mit Ausweiskopie des Halters vor.');}
+  else (lg?G:R)('Halter noch nicht geprüft.');
+  N(p.name,'Name im Teil II stimmt mit dem Ausweis des Verkäufers überein.','Name im Teil II und Ausweis des Verkäufers nicht verglichen.');
+  N(p.vb,'Eintragungen im Teil II sind plausibel (Halterwechsel, kein Hinweis auf Strohmann).','Eintragungen im Teil II (letzter Halterwechsel, Vorbesitzer) nicht auf Plausibilität geprüft.');
+  if(p.fin==='offen'){
+    if(!(p.abl>0))R('Finanzierung ist offen, der Ablösebetrag fehlt.');
+    else if(c.preis>0&&c.preis<=p.abl)R('Ankaufspreis ('+eur(c.preis)+') liegt nicht über dem Ablösebetrag ('+eur(p.abl)+'). Der Verkäufer müsste zuzahlen.');
+    else G('Finanzierung offen: Ablösung direkt an die Bank, Restbetrag an den Verkäufer erst nach Ablösebestätigung.');
+    if(!p.ablbank)G('Bank / Vertragsnummer der Finanzierung fehlt.');
+  }else if(p.fin==='abgeloest')O('Finanzierung ist abgelöst, Nachweis liegt vor.');else O('Keine Finanzierung oder Leasing.');
+  if(/^Bar/.test(c.zahl||'')&&p.zb2!=='original')R('Barzahlung ohne Original-Teil II in der Hand. Bar nur gegen Original-Teil II und Schlüssel.');
+  return it;
+}
+function egInputForm(){const ck=id=>!!($(id)&&$(id).checked);
+  return[{halter:val('a_halter'),zb2:val('a_zb2'),fin:val('a_fin'),abl:parseFloat(val('a_abl'))||0,ablbank:val('a_ablbank'),finOk:ck('a_p_fin'),vollm:ck('a_p_vm'),zb2g:ck('a_p_zb2g'),name:ck('a_p_name'),vb:ck('a_p_vb')},{preis:parseFloat(val('a_preis'))||0,zahl:val('a_zahl')}];}
+function egHtml(it){return `<div style="border:1px solid var(--bd);border-radius:8px;padding:10px;margin:10px 0"><b>Eigentums-Prüfung</b>${it.map(x=>`<div style="margin:5px 0;font-size:13px">${sfTag(x.l)} ${esc(x.t)}</div>`).join('')}</div>`;}
+function egForm(){if($('a_eg')&&$('a_modus')&&val('a_modus')==='ankauf'){const[p,c]=egInputForm();$('a_eg').innerHTML=egHtml(egPruef(p,c));}}
+function egVeh(v){const d=S.docs.find(x=>x.id===v.ankaufDoc);if(!d||d.modus!=='ankauf'||!d.pruef)return null;return egPruef(d.pruef,{preis:d.preis,zahl:d.zahl,legacy:d.pruef.zb2g===undefined});}
+function egBlock(v){
+  const it=egVeh(v);if(!it)return '';const d=S.docs.find(x=>x.id===v.ankaufDoc),p=d.pruef;
+  return `<div style="margin:10px 0"><h3 style="margin:0 0 4px">Eigentums-Prüfung</h3>${egHtml(it)}<div class="g" style="margin-top:6px">${CB('d_eg_zb2g','Original-Teil II persönlich geprüft',!!p.zb2g)}${CB('d_eg_fin','FIN mit Papieren abgeglichen',!!p.finOk)}${CB('d_eg_name','Name im Teil II = Ausweis des Verkäufers',!!p.name)}${CB('d_eg_vb','Eintragungen im Teil II plausibel',!!p.vb)}</div><div class="hint">Haken mit „Speichern“ unten übernehmen. Nur intern, nicht auf Belegen.</div></div>`;
+}
+function egSaveDetail(v){
+  if(!$('d_eg_zb2g'))return;const d=S.docs.find(x=>x.id===v.ankaufDoc);if(!d||!d.pruef)return;
+  d.pruef.zb2g=!!$('d_eg_zb2g').checked;d.pruef.finOk=!!$('d_eg_fin').checked;d.pruef.name=!!$('d_eg_name').checked;d.pruef.vb=!!$('d_eg_vb').checked;
+}
 // ---------- Steuerfall-Prüfung ----------
 const SF_VST=[['offen','Noch nicht geklärt'],['diff','Verkäufer hat differenzbesteuert (§ 25a), Hinweis auf Rechnung/Erklärung'],['klein','Kleinunternehmer (§ 19 UStG), keine USt'],['befreit','Steuerfreie Lieferung ohne Vorsteuerabzug']];
 function sfFall(i){
@@ -1287,7 +1319,7 @@ function ankaufSF(){
   if(r.nw&&$('a_nwl'))$('a_nwl').textContent=r.nw;
   $('a_sf').innerHTML=sfHtml(sfPruef(i));
 }
-function sfLive(e){if(document.getElementById('a_sf')&&e.target&&/^(a_|i_)/.test(e.target.id||''))ankaufSF();}
+function sfLive(e){if(document.getElementById('a_sf')&&e.target&&/^(a_|i_)/.test(e.target.id||'')){ankaufSF();egForm();}}
 document.addEventListener('input',sfLive);document.addEventListener('change',sfLive);
 function sfInputVeh(v){
   const d=S.docs.find(x=>x.id===v.ankaufDoc),s=(d&&d.seller)||{},n=v.nach||{};
@@ -1304,9 +1336,9 @@ function sfSaveDetail(v){
   v.nach={vst:$('d_vst')?val('d_vst'):'',vpriv:ck('d_vpriv'),gzu:ck('d_gzu'),nw:ck('d_nw')};
 }
 function sfHomeCard(){
-  const l=VF().filter(aktiv).map(v=>({v,res:sfPruef(sfInputVeh(v))})).map(x=>({...x,l:sfLvl(x.res)})).filter(x=>x.l!=='o');
+  const l=VF().filter(aktiv).map(v=>{const res=sfPruef(sfInputVeh(v)),eg=egVeh(v);if(eg)res.items=res.items.concat(eg.filter(x=>x.l!=='o').map(x=>({l:x.l,t:'Eigentum: '+x.t})));return{v,res};}).map(x=>({...x,l:sfLvl(x.res)})).filter(x=>x.l!=='o');
   if(!l.length)return '';
-  return `<div class="card"><h2>Steuerfall-Prüfung (${l.length})</h2>${l.map(x=>{const n=x.res.items.filter(y=>y.l!=='o');return `<div style="margin:6px 0">${sfTag(x.l)} <b>${esc(vName(x.v))}</b> · ${esc(x.res.fall)}<div class="hint" style="margin:2px 0 0">${esc(n[0].t)}${n.length>1?' (+'+(n.length-1)+' weitere)':''}</div><button class="b s sm" onclick="detailId='${x.v.id}';go('bestand')">Öffnen</button></div>`;}).join('')}</div>`;
+  return `<div class="card"><h2>Prüfung offen: Steuerfall und Eigentum (${l.length})</h2>${l.map(x=>{const n=x.res.items.filter(y=>y.l!=='o');return `<div style="margin:6px 0">${sfTag(x.l)} <b>${esc(vName(x.v))}</b> · ${esc(x.res.fall)}<div class="hint" style="margin:2px 0 0">${esc(n[0].t)}${n.length>1?' (+'+(n.length-1)+' weitere)':''}</div><button class="b s sm" onclick="detailId='${x.v.id}';go('bestand')">Öffnen</button></div>`;}).join('')}</div>`;
 }
 // ---------- Exposé (PDF) ----------
 async function exposeDruck(id){
@@ -1364,6 +1396,7 @@ function vehDetail(){
   <div class="hint">${v.nr} · ${esc(v.art||'')} · FIN ${esc(v.fin)} · EZ ${dt(v.ez)} · ${esc(v.km)} km · Standzeit ${vDays(v)} Tage · Besteuerung: ${v.steuer==='regel'?'Regel':'Differenz § 25a'}</div>
   ${preisBlock(v)}
   ${sfBlock(v)}
+  ${egBlock(v)}
   <h3>Preis und Status</h3><div class="g">${F('d_lp','Listenpreis brutto (Verkaufsziel)',v.lp||'','number','step="0.01"')}
   ${aktiv(v)?SEL('d_st','Status',[['Bestand','Im Bestand'],['Reserviert','Reserviert']],v.status):''}${F('d_note','Notiz',v.note||'')}${v.art==='PKW'||!v.art?SEL('d_kat','Aufbau (für den Börsen-Export)',KAT_CAR,v.kat||''):''}</div><label style="margin-top:8px">Beschreibung für das Exposé (öffentlich: Ausstattung, Zustand; keine internen Notizen)<textarea id="d_expo">${esc(v.expo||'')}</textarea></label>
   <div class="row"><button class="b sm" onclick="saveDetail('${v.id}')">Speichern</button>${aktiv(v)?`<button class="b s sm" onclick="verkaufFuer('${v.id}')">Verkaufen</button>`:''}<button class="b s sm" onclick="exposeDruck('${v.id}')">Exposé (PDF)</button></div>
@@ -1390,7 +1423,7 @@ function vehDetail(){
 }
 function saveDetail(id){
   const v=S.vehicles.find(x=>x.id===id);if(!v)return;
-  v.lp=parseFloat(val('d_lp'))||0;v.note=val('d_note');if($('d_expo'))v.expo=val('d_expo');if($('d_st'))v.status=val('d_st');if($('d_kat'))v.kat=val('d_kat');sfSaveDetail(v);
+  v.lp=parseFloat(val('d_lp'))||0;v.note=val('d_note');if($('d_expo'))v.expo=val('d_expo');if($('d_st'))v.status=val('d_st');if($('d_kat'))v.kat=val('d_kat');sfSaveDetail(v);egSaveDetail(v);
   save();render();
 }
 function addKosten(id){
