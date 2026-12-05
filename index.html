@@ -45,11 +45,12 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;
 .pb{page-break-before:always;margin-top:30px}
 @media (max-width:700px){input,select,textarea{font-size:16px!important}main table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}main td,main th{white-space:nowrap}}
 @media print{body{background:#fff}header,main,#overlay .bar{display:none!important}#overlay{position:static;display:block!important;background:#fff;padding:0}.page{max-width:none;padding:0}}
+#firmsw{display:flex;gap:6px;margin:0 10px 0 0}#firmsw button{padding:7px 12px;border:2px solid var(--ac);border-radius:8px;background:transparent;color:var(--ac);font-weight:600;cursor:pointer;font-size:13px}#firmsw button.on{background:var(--ac);color:#fff}
 </style>
 </head>
 <body>
-<header><h1>Autohaus Jung</h1>
-<nav id="nav"></nav></header>
+<header><h1 id="h1">Autohaus Jung</h1>
+<div id="firmsw"></div><nav id="nav"></nav></header>
 <main id="main"></main>
 <div id="overlay"><div class="bar"><button class="b" onclick="window.print()">Drucken / als PDF speichern</button><button class="b s" onclick="signUI()">Am Bildschirm unterschreiben</button><button class="b s" onclick="closeDoc()">Schließen</button></div><div id="docs"></div></div>
 <datalist id="laender"><option>Deutschland</option><option>Belgien</option><option>Bulgarien</option><option>Dänemark</option><option>Estland</option><option>Finnland</option><option>Frankreich</option><option>Griechenland</option><option>Irland</option><option>Italien</option><option>Kroatien</option><option>Lettland</option><option>Litauen</option><option>Luxemburg</option><option>Malta</option><option>Niederlande</option><option>Österreich</option><option>Polen</option><option>Portugal</option><option>Rumänien</option><option>Schweden</option><option>Slowakei</option><option>Slowenien</option><option>Spanien</option><option>Tschechien</option><option>Ungarn</option><option>Zypern</option><option>Schweiz</option><option>Vereinigtes Königreich</option><option>Norwegen</option><option>Albanien</option><option>Bosnien und Herzegowina</option><option>Serbien</option><option>Nordmazedonien</option><option>Montenegro</option><option>Kosovo</option><option>Marokko</option><option>Tunesien</option><option>Ghana</option><option>Nigeria</option></datalist>
@@ -131,11 +132,18 @@ const daysBetween=(a,b)=>Math.max(0,Math.round((new Date(b)-new Date(a))/864e5))
 function vStart(v){const a=S.docs.find(d=>d.id===v.ankaufDoc);return a?a.date:today();}
 function vEnde(v){if(v.status==='Verkauft'&&v.verkaufDoc){const r=S.docs.find(d=>d.id===v.verkaufDoc);if(r)return r.date;}return today();}
 const vDays=v=>daysBetween(vStart(v),vEnde(v));
+const KARTEN=['Abholung / Transport','Anmeldung / Zulassung','Abmeldung','Kennzeichen / Zulassungsstelle','Ersatzteile','Reparatur / Werkstatt','Aufbereitung / Reinigung','TÜV / HU / AU','Gutachten','Reifen','Versicherung / Überführung','Standgebühr / Lager','Inserat / Werbung','Sonstiges'];
+const kArt=c=>c.art||'Sonstiges';
+const kBrutto=c=>c.brutto!=null?+c.brutto:(+c.betrag||0)*(1+(+c.ust||0)/100);
 const vKosten=v=>(v.kosten||[]).reduce((a,k)=>a+(+k.betrag||0),0);
 let PM=localStorage.getItem('aj_pm')||'brutto';
 const ekV=v=>{const e=+v.ek||0;return(PM==='netto'&&v.steuer==='regel'&&!v.ekNetto)?e/1.19:e;};
 const ekLbl=v=>v.steuer==='regel'?(v.ekNetto?' (netto, inkl. Zoll)':(PM==='netto'?' (netto, ohne 19 % MwSt)':' (brutto, inkl. 19 % MwSt)')):' (Differenzbesteuerung, keine Vorsteuer)';
 function setPM(x){PM=x;localStorage.setItem('aj_pm',x);render();}
+const n0=c=>c==='g'?'Autohaus Gutenberg':'Autohaus Jung';
+const VF=()=>S.vehicles.filter(v=>(v.efid||'j')===(S.cur||'j'));
+const DF=()=>S.docs.filter(d=>(d.fid||'j')===(S.cur||'j'));
+function setFirm(f){S.cur=f;detailId=null;save();render();}
 function profit(v,preis,steuer){
   const ek=+v.ek||0,k=vKosten(v);
   if(steuer==='ausfuhr'||steuer==='igl'){const ekn=(v.steuer==='regel'&&!v.ekNetto)?ek/1.19:ek;return{steuer:0,gewinn:preis-ekn-k};}
@@ -151,7 +159,7 @@ function dl(name,header,rows){
 const zahlungenZu=id=>S.zahlungen.filter(z=>z.docId===id);
 const offen=d=>calc(d).rest-zahlungenZu(d.id).reduce((a,z)=>a+z.betrag,0);
 function verkaufsRows(m){
-  return S.docs.filter(d=>d.type==='rechnung'&&!d.storniert&&String(d.date).startsWith(m)).map(d=>{
+  return DF().filter(d=>d.type==='rechnung'&&!d.storniert&&String(d.date).startsWith(m)).map(d=>{
     const v=S.vehicles.find(x=>x.id===d.veh.id)||d.veh,p=profit(v,d.preis,d.steuer);
     return{vid:d.veh.id,datum:d.date,no:d.no,fz:vName(d.veh),preis:d.preis,netto:d.steuer==='regel'?d.preis/1.19:d.preis,ek:+v.ek||0,kosten:vKosten(v),steuer:p.steuer,gewinn:p.gewinn,art:d.steuer,kunde:d.buyer.name,firma:d.fid==='g'?'Gutenberg':'Jung'};
   });
@@ -233,6 +241,7 @@ let tab='home';
 function tabsNow(){const t=TABS.slice();if(window.hausMail){const n=postData?postData.li.filter(x=>x.status==='neu').length:0;t.splice(t.length-1,0,['post','Posteingang'+(n?' ('+n+')':'')]);}return t;}
 function go(t){tab=t;kundeHist=null;garFor=null;render();}
 function render(){
+  {const c=S.cur||'j';$('h1').textContent=firm(c).firma;$('firmsw').innerHTML=[['j','Autohaus Jung'],['g','Autohaus Gutenberg']].map(([k,n])=>`<button class="${k===c?'on':''}" onclick="setFirm('${k}')">${n}</button>`).join('');document.title=n0(c);}
   $('nav').innerHTML=tabsNow().map(([k,n])=>`<button class="${k===tab?'on':''}" onclick="go('${k}')">${n}</button>`).join('');
   $('main').innerHTML=({home,ankauf,verkauf,bestand,leads,kunden,belege,auswertung,post,einst})[tab]();
   if(tab==='ankauf'){ankaufUpd();ankaufPre();kalkInit();}if(tab==='verkauf'){vehChanged();verkaufPre();}if(tab==='bestand'&&detailId)loadAkte(detailId);
@@ -246,6 +255,130 @@ let postData=null,postInfo='';
 const POSTCATS=[['ankauf','02 Ankauf'],['verkauf','03 Verkauf'],['kunden','04 Kunden (Ausweis, Bank)'],['fahrzeuge','05 Fahrzeuge'],['sonst','06 Sonstiges']];
 function postLoad(){if(!window.hausMail)return;Promise.all([hausMail.status(),hausMail.list()]).then(([st,li])=>{postData={st,li};render();}).catch(e=>{postInfo='Fehler: '+e;});}
 const pid=(id,i)=>(id+'_'+i).replace(/[^a-zA-Z0-9_]/g,'_');
+// ---------- Fahrzeuganfragen: Antwortentwurf ----------
+const WA_NR='0173 2764556',WA_LINK='https://wa.me/491732764556';
+function anfrageFz(it){
+  const t=((it.subject||'')+' '+((it.anfrage&&it.anfrage.text)||'')).toLowerCase();
+  const hit=S.vehicles.filter(v=>(v.efid||'j')===it.fid&&v.marke&&v.modell&&t.includes(v.marke.toLowerCase())&&t.includes(String(v.modell).toLowerCase().split(' ')[0]));
+  return hit.find(aktiv)||hit.find(v=>v.status==='Reserviert')||hit[0]||null;
+}
+function antwortText(it){
+  const f=it.fid||'j',fm=firm(f),v=anfrageFz(it),nm=((it.anfrage&&it.anfrage.name)||'').replace(/["<>]/g,'').trim();
+  const fz=v?vName(v).replace(/\s*\(\d+\)\s*$/,''):'';
+  const ort=f==='g'?'Ottersheimer Straße 12, 76877 Offenbach an der Queich':fm.strasse+', '+fm.plz+' '+fm.ort;
+  let status='';
+  if(v){
+    if(v.status==='Verkauft')status='Leider wurde der '+fz+' inzwischen verkauft. Sehr gerne schauen wir für Sie nach einem ähnlichen Fahrzeug, das zu Ihren Wünschen passt.';
+    else if(v.status==='Reserviert')status='Der '+fz+' ist im Moment für einen anderen Interessenten reserviert. Wir setzen Sie gerne auf die Warteliste und melden uns umgehend, falls er wieder frei wird.';
+    else status='Der '+fz+' ist aktuell noch verfügbar.'+(+v.lp>0?' Der Preis beträgt '+eur(+v.lp)+(v.steuer==='regel'?' (inkl. 19 % MwSt.).':'.'):'');
+  }else status='Gerne prüfen wir für Sie umgehend die aktuelle Verfügbarkeit'+(it.subject?' zu Ihrer Anfrage „'+it.subject.replace(/^(re|aw|fwd?):\s*/i,'')+'“':'')+' und melden uns schnellstmöglich bei Ihnen.';
+  if(it.anfrage&&it.anfrage.art==='ankauf'){
+    const hat=(it.files||[]).length?' Die beigefügten Unterlagen ('+[...new Set(it.files.map(x=>x.typ))].join(', ')+') haben wir erhalten.':'';
+    return `Guten Tag${nm?' '+nm:''},
+
+vielen Dank für Ihre Nachricht und dafür, dass Sie uns Ihr Fahrzeug anbieten möchten. Wir freuen uns sehr über Ihr Interesse!${hat}
+
+Damit wir Ihnen schnell ein faires Angebot machen können, schreiben Sie uns bitte kurz per WhatsApp unter ${WA_NR} (direkt anschreiben: ${WA_LINK}) und senden Sie uns dort alles Weitere zu:
+• Fotos des Fahrzeugs (außen, innen, Tacho mit Kilometerstand, bekannte Schäden)
+• Fahrzeugschein (Zulassungsbescheinigung Teil I), falls noch nicht gesendet
+• aktueller Kilometerstand und Baujahr/Erstzulassung
+• Hinweise zu Vorschäden, Wartung und Zustand (z. B. Scheckheft, Reifen, TÜV)
+• Ihre Preisvorstellung
+
+Sobald wir alle Unterlagen haben, können wir uns per WhatsApp viel schneller und direkter abstimmen. Bilder und Dokumente lassen sich dort in Sekunden austauschen, und Sie erhalten zügig unsere Rückmeldung. Auf Wunsch vereinbaren wir anschließend gerne einen Termin zur Besichtigung bei uns: ${ort}.
+
+Wir freuen uns auf Ihre Nachricht!
+
+Mit freundlichen Grüßen
+Ihr Team vom ${n0(f)}
+
+${fm.firma}
+${fm.strasse}, ${fm.plz} ${fm.ort}
+WhatsApp / Mobil: ${WA_NR}
+${fm.email||''}`;
+  }
+  return `Guten Tag${nm?' '+nm:''},
+
+vielen Dank für Ihre Nachricht und Ihr Interesse${fz?' am '+fz:' an unseren Fahrzeugen'}. Wir freuen uns sehr über Ihre Anfrage!
+
+${status}
+
+Am schnellsten und unkompliziert erreichen Sie uns per WhatsApp unter ${WA_NR} (direkt anschreiben: ${WA_LINK}). Wir bitten Sie herzlich, uns dort kurz zu schreiben und die weitere Kommunikation darüber zu führen. Gerne senden wir Ihnen dort sofort weitere Bilder, das Exposé und alle gewünschten Unterlagen zum Fahrzeug zu.
+
+Selbstverständlich können Sie das Fahrzeug auch nach Terminvereinbarung bei uns ansehen und Probe fahren: ${ort}.
+
+Wir freuen uns auf Ihre Nachricht und wünschen Ihnen bis dahin einen schönen Tag!
+
+Mit freundlichen Grüßen
+Ihr Team vom ${n0(f)}
+
+${fm.firma}
+${fm.strasse}, ${fm.plz} ${fm.ort}
+WhatsApp / Mobil: ${WA_NR}
+${fm.email||''}`;
+}
+function waKurz(it){
+  const f=it.fid||'j',v=anfrageFz(it),nm=((it.anfrage&&it.anfrage.name)||'').replace(/["<>]/g,'').trim();
+  const fz=v?vName(v).replace(/\s*\(\d+\)\s*$/,''):'';
+  if(it.anfrage&&it.anfrage.art==='ankauf')return `Guten Tag${nm?' '+nm:''}, hier ist das ${n0(f)}. Danke für Ihr Angebot! Bitte senden Sie uns hier per WhatsApp Fotos des Fahrzeugs (außen, innen, Tacho), den Fahrzeugschein, den Kilometerstand, Hinweise zu Schäden/Wartung und Ihre Preisvorstellung. Wir melden uns dann schnell bei Ihnen.`;
+  return `Guten Tag${nm?' '+nm:''}, hier ist das ${n0(f)}. Danke für Ihr Interesse${fz?' am '+fz:''}! Gerne senden wir Ihnen hier direkt Bilder, Videos und alle Unterlagen zum Fahrzeug. Sagen Sie uns einfach, was Sie brauchen.`;
+}
+function waNr(it){
+  const t=((it.anfrage&&it.anfrage.text)||'');
+  const m=t.match(/(?:\+49|0049|\b0)[\s\-\/()]*1[5-7]\d[\d\s\-\/]{6,12}\d/);
+  if(!m)return '';
+  let d=m[0].replace(/[^\d+]/g,'');
+  if(d.startsWith('+'))d=d.slice(1);else if(d.startsWith('0049'))d=d.slice(2);else if(d.startsWith('0'))d='49'+d.slice(1);
+  return /^\d{8,15}$/.test(d)?d:'';
+}
+function antwortWA(id){
+  const it=postData.li.find(x=>x.id===id);if(!it||!it.anfrage)return;
+  const txt=waKurz(it),n=waNr(it);
+  if(n)hausMail.compose('https://wa.me/'+n+'?text='+encodeURIComponent(txt));
+  else{(navigator.clipboard&&navigator.clipboard.writeText(txt)||Promise.reject()).then(()=>alert('Keine Handynummer in der Mail gefunden. Der WhatsApp-Text wurde kopiert. Bitte in WhatsApp einfügen.'),()=>prompt('Keine Handynummer gefunden. WhatsApp-Text zum Kopieren:',txt));}
+}
+function antwortMail(id){
+  const it=postData.li.find(x=>x.id===id);if(!it||!it.anfrage)return;
+  const txt=$('ant_'+pid(id,0)).value,sub='Re: '+(it.subject||'Ihre Anfrage').replace(/^(re|aw):\s*/i,'');
+  hausMail.compose('mailto:'+encodeURIComponent(it.anfrage.email||'')+'?subject='+encodeURIComponent(sub)+'&body='+encodeURIComponent(txt));
+}
+function anfrageCard(it){
+  const k=pid(it.id,0),a=it.anfrage,v=anfrageFz(it);
+  return `<div class="card"><b>${it.fid==='g'?'Gutenberg':'Jung'}</b> · ${dt(it.date)} · ${esc(it.from)}<br><span class="hint">${a.art==='ankauf'?'<b>Fahrzeug-Ankauf</b> · ':''}${esc(it.subject)}${a.email?' · antworten an '+esc(a.email):' · keine Absenderadresse erkannt'}</span>
+  <div class="hint" style="margin:6px 0;white-space:pre-wrap;max-height:110px;overflow:auto">${esc(a.text||'(kein Text)')}</div>
+  <div class="hint">${v?'Erkanntes Fahrzeug: <b>'+esc(vName(v))+'</b> ('+esc(v.status)+')':'Kein Fahrzeug im Bestand erkannt – bitte Entwurf prüfen.'}</div>
+  <label>Antwortentwurf (bitte prüfen und ggf. ändern)<textarea id="ant_${k}" style="min-height:300px">${esc(antwortText(it))}</textarea></label>
+  <div class="row"><button class="b" onclick="antwortMail('${it.id}')">Antwort im Mailprogramm öffnen</button> <button class="b" onclick="antwortWA('${it.id}')">Per WhatsApp antworten</button> <button class="b s" onclick="postDone('${it.id}')">Erledigt</button></div></div>`;
+}
+// ---------- Eingangsrechnung als Fahrzeugkosten buchen ----------
+let kbOpen=null;
+function kbParse(f){
+  const r={netto:0,brutto:0};
+  (f.betraege||[]).forEach(b=>{const m=String(b).match(/^(\S+(?: \S+)?)\s+([\d.]+,\d{2})/);if(!m)return;const w=+m[2].replace(/\./g,'').replace(',','.');
+    if(/netto/.test(m[1])&&!r.netto)r.netto=w;else if(/brutto|gesamt|summe|rechnungsbetrag|endbetrag/.test(m[1])&&!r.brutto)r.brutto=w;});
+  return r;
+}
+function kbVeh(f){return f.fin?S.vehicles.find(x=>(x.fin||'').toUpperCase()===f.fin):null;}
+function kbArtGuess(it,f){const t=((it.subject||'')+' '+f.name).toLowerCase();
+  if(/zulassung|anmeld/.test(t))return 'Anmeldung / Zulassung';if(/abmeld/.test(t))return 'Abmeldung';if(/transport|abholung|überführ/.test(t))return 'Abholung / Transport';
+  if(/teil|ersatz/.test(t))return 'Ersatzteile';if(/t[uü]v|hauptuntersuchung|dekra/.test(t))return 'TÜV / HU / AU';if(/reifen/.test(t))return 'Reifen';if(/aufbereit|reinig|politur/.test(t))return 'Aufbereitung / Reinigung';
+  if(/gutachten/.test(t))return 'Gutachten';return 'Reparatur / Werkstatt';}
+function kbPanel(it,f,i){
+  const k=pid(it.id,i),v=kbVeh(f),p=kbParse(f),brut=!p.netto&&p.brutto;
+  const cand=S.vehicles.filter(x=>x.status!=='Verkauft'||(v&&x.id===v.id));
+  const lief=(it.from||'').replace(/<[^>]*>/g,'').replace(/["]/g,'').trim();
+  return `<tr><td colspan="3"><div class="card" style="margin:6px 0;background:var(--bg2,#f5f7fa)"><b>Als Fahrzeugkosten buchen</b>
+  <div class="g">${SEL('kb_v_'+k,'Fahrzeug',[['','– bitte wählen –'],...cand.map(x=>[x.id,vName(x)+' ('+(x.efid==='g'?'Gutenberg':'Jung')+')'])],v?v.id:'')}${SEL('kb_art_'+k,'Art',KARTEN.map(x=>[x,x]),kbArtGuess(it,f))}${F('kb_txt_'+k,'Beschreibung',f.name.replace(/\.[a-z0-9]+$/i,''))}${F('kb_lief_'+k,'Lieferant',lief)}${F('kb_rnr_'+k,'Belegnummer','')}${F('kb_b_'+k,'Betrag',(brut?p.brutto:(p.netto||'')).toString().replace(',','.'),'number','step="0.01"')}${SEL('kb_bart_'+k,'Betrag ist',[['netto','netto'],['brutto','brutto (inkl. MwSt)']],brut?'brutto':'netto')}${SEL('kb_ust_'+k,'MwSt',[['19','19 %'],['0','0 %']],'19')}${F('kb_d_'+k,'Datum',it.date||today(),'date')}</div>
+  <div class="hint">Die Werte stammen aus der Rechnung (${(f.betraege||[]).length?esc(f.betraege.join(', ')):'keine Beträge erkannt'}). Bitte prüfen. ${v?'Fahrzeug über FIN erkannt.':'Keine FIN erkannt, bitte Fahrzeug wählen.'}</div>
+  <div class="row"><button class="b sm" onclick="kbSave('${it.id}',${i})">Buchen</button> <button class="b s sm" onclick="kbOpen=null;render()">Abbrechen</button></div></div></td></tr>`;
+}
+function kbSave(id,i){
+  const k=pid(id,i),vid=val('kb_v_'+k),v=S.vehicles.find(x=>x.id===vid),b=parseFloat(val('kb_b_'+k));
+  if(!v){alert('Bitte ein Fahrzeug wählen.');return;}if(!(b>0)){alert('Bitte einen Betrag eintragen.');return;}
+  const ust=parseFloat(val('kb_ust_'+k))||0,br=val('kb_bart_'+k)==='brutto',net=br?b/(1+ust/100):b,bru=br?b:b*(1+ust/100),art=val('kb_art_'+k)||'Sonstiges',cid=uid();
+  (v.kosten=v.kosten||[]).push({id:cid,datum:val('kb_d_'+k)||today(),art,text:val('kb_txt_'+k)||art,lief:val('kb_lief_'+k),rnr:val('kb_rnr_'+k),betrag:Math.round(net*100)/100,ust,brutto:Math.round(bru*100)/100,quelle:'Posteingang '+id});
+  (S.kbBuch=S.kbBuch||{})[k]={vid:v.id,cid,name:vName(v)};kbOpen=null;save();render();
+}
 function post(){
   if(!window.hausMail)return '<div class="card"><h2>Posteingang</h2><p class="hint">Der Posteingang ist nur in der Mac- oder Windows-App verfügbar.</p></div>';
   if(!postData){postLoad();return '<div class="card"><p class="hint">Lade …</p></div>';}
@@ -253,13 +386,13 @@ function post(){
   const acc=['j','g'].map(f=>{const a=st.accounts[f];const nm=f==='g'?'Gutenberg':'Jung';const dm=f==='g'?'info@autohaus-gutenberg.de':'info@jung-autohaus.de';
     return `<div class="card"><h3>${nm}</h3>${a?`<p>Verbunden: <b>${esc(a.user)}</b>${a.lastOk?' · letzter Abruf '+new Date(a.lastOk).toLocaleString('de-DE'):' · noch kein Abruf'}</p>${a.lastErr?`<p class="hint" style="color:var(--wa)">Fehler: ${esc(a.lastErr)}</p>`:''}<button class="b s sm" onclick="postRemove('${f}')">Trennen</button>`:
     `<div class="g">${F('pm_'+f+'_u','E-Mail-Adresse',dm)}${F('pm_'+f+'_p','Passwort des Postfachs (Strato)','','password','autocomplete="off"')}</div><button class="b" onclick="postSave('${f}')">Verbinden</button><p class="hint">Das Programm liest nur. Es löscht, verschiebt und sendet nichts. Das Passwort wird verschlüsselt im Schlüsselbund dieses Macs gespeichert.</p>`}</div>`;}).join('');
-  const neu=li.filter(x=>x.status==='neu');
+  const neuAll=li.filter(x=>x.status==='neu'),neu=neuAll.filter(x=>x.files&&x.files.length),anf=neuAll.filter(x=>x.anfrage);
   const rows=neu.map(it=>`<div class="card"><b>${it.fid==='g'?'Gutenberg':'Jung'}</b> · ${dt(it.date)} · ${esc(it.from)}<br><span class="hint">${esc(it.subject)}</span>
     <table style="margin-top:6px">${it.files.map((f,i)=>{const k=pid(it.id,i);const v=f.fin?S.vehicles.find(x=>(x.fin||'').toUpperCase()===f.fin):null;
       return `<tr><td>${f.abgelegt?'<span class="tag" style="color:var(--ok)">abgelegt</span>':`<span class="tag">${esc(f.typ)}</span>`}</td><td>${esc(f.name)}<div class="hint">${f.fin?'FIN '+esc(f.fin)+(v?' · Fahrzeug im Bestand: '+esc(vName(v)):' · noch nicht im Bestand'):''}${f.iban?' · IBAN '+esc(f.iban):''}${f.betraege&&f.betraege.length?' · '+esc(f.betraege.join(', ')):''}${f.abgelegt?' · '+esc(f.abgelegt):''}</div></td>
-      <td style="white-space:nowrap">${f.abgelegt?'':`<select id="pc_${k}">${POSTCATS.map(([c,n])=>`<option value="${c}" ${c===f.cat?'selected':''}>${n}</option>`).join('')}</select> <input id="ps_${k}" placeholder="Unterordner (z. B. Kundenname)" style="width:170px"> <button class="b sm" onclick="postFile('${it.id}',${i})">Ablegen</button> `}<button class="b s sm" onclick="hausMail.open('${it.id}',${i})">Öffnen</button> <button class="b s sm" onclick="hausMail.reveal('${it.id}',${i})">Im Ordner</button></td></tr>`;}).join('')}</table>
+      <td style="white-space:nowrap">${f.abgelegt?'':`<select id="pc_${k}">${POSTCATS.map(([c,n])=>`<option value="${c}" ${c===f.cat?'selected':''}>${n}</option>`).join('')}</select> <input id="ps_${k}" placeholder="Unterordner (z. B. Kundenname)" style="width:170px"> <button class="b sm" onclick="postFile('${it.id}',${i})">Ablegen</button> `}<button class="b s sm" onclick="hausMail.open('${it.id}',${i})">Öffnen</button> <button class="b s sm" onclick="hausMail.reveal('${it.id}',${i})">Im Ordner</button>${(S.kbBuch||{})[k]?'':(f.cat==='ankauf'||/Rechnung/.test(f.typ)||v?` <button class="b sm" onclick="kbOpen='${k}';render()">Als Kosten buchen</button>`:'')}</td></tr>${(S.kbBuch||{})[k]?`<tr><td colspan="3" class="hint" style="color:var(--ok)">Als Kosten gebucht bei ${esc(S.kbBuch[k].name)}</td></tr>`:(kbOpen===k?kbPanel(it,f,i):'')}`;}).join('')}</table>
     <button class="b s sm" onclick="postDone('${it.id}')">Erledigt</button></div>`).join('')||'<p class="hint">Keine neuen Belege.</p>';
-  return `<div class="card"><h2>Posteingang</h2><div class="row"><button class="b" onclick="postPoll()">Jetzt abrufen</button></div><p class="hint">${esc(postInfo)} Der Abruf läuft alle 10 Minuten automatisch, solange die App offen ist. Anhänge (PDF, Fotos) landen zuerst im Ordner „01 Eingang“ und werden von Ihnen mit „Ablegen“ einsortiert. Ordner: ${esc(st.base)}</p></div>${acc}<h3>Neue Belege (${neu.length})</h3>${rows}`;
+  return `<div class="card"><h2>Posteingang</h2><div class="row"><button class="b" onclick="postPoll()">Jetzt abrufen</button></div><p class="hint">${esc(postInfo)} Der Abruf läuft alle 10 Minuten automatisch, solange die App offen ist. Anhänge (PDF, Fotos) landen zuerst im Ordner „01 Eingang“ und werden von Ihnen mit „Ablegen“ einsortiert. Ordner: ${esc(st.base)}</p></div>${acc}<h3>Neue Fahrzeuganfragen (${anf.length})</h3>${anf.map(anfrageCard).join('')||'<p class="hint">Keine neuen Anfragen.</p>'}<h3>Neue Belege (${neu.length})</h3>${rows}`;
 }
 async function postSave(f){const u=val('pm_'+f+'_u'),p=$('pm_'+f+'_p').value;if(!u||!p){alert('Bitte E-Mail-Adresse und Passwort eintragen.');return;}
   postInfo='Verbinde …';render();const r=await hausMail.save(f,u,p);$('pm_'+f+'_p')&&($('pm_'+f+'_p').value='');
@@ -273,13 +406,13 @@ if(window.hausMail){setTimeout(()=>{hausMail.poll().then(()=>{postData=null;post
 
 // ---------- Übersicht ----------
 function home(){
-  const akt=S.vehicles.filter(aktiv);
+  const akt=VF().filter(aktiv);
   const sum=akt.reduce((a,v)=>a+ekV(v),0);
   const avg=akt.length?Math.round(akt.reduce((a,v)=>a+vDays(v),0)/akt.length):0;
   const lang=akt.filter(v=>vDays(v)>60).sort((a,b)=>vDays(b)-vDays(a));
   const rows=verkaufsRows(today().slice(0,7));
   const gew=rows.reduce((a,r)=>a+r.gewinn,0);
-  const offenSum=S.docs.filter(d=>d.type==='rechnung'&&!d.storniert).reduce((a,d)=>a+Math.max(0,offen(d)),0);
+  const offenSum=DF().filter(d=>d.type==='rechnung'&&!d.storniert).reduce((a,d)=>a+Math.max(0,offen(d)),0);
   const wv=S.leads.filter(x=>x.wv&&x.wv<=today()&&!['Gewonnen','Verloren'].includes(x.status));
   return `<div class="kpis"><div class="kpi"><b>${akt.length}</b><span>Fahrzeuge im Bestand</span></div>
   <div class="kpi"><b>${eur(sum)}</b><span>Einkaufswert Bestand</span></div>
@@ -289,7 +422,7 @@ function home(){
   <div class="kpi"><b>${eur(offenSum)}</b><span>Offene Rechnungen</span></div></div>
   ${wv.length?`<div class="card"><h2>Wiedervorlagen fällig (${wv.length})</h2>${wv.map(x=>`<div>${dt(x.wv)} · ${esc(x.name)} ${esc(x.tel)} ${esc(x.note)}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('leads')">Zu den Interessenten</button></div></div>`:''}
   ${lang.length?`<div class="card"><h2>Lange Standzeit (über 60 Tage)</h2>${lang.map(v=>`<div>${esc(vName(v))}: ${vDays(v)} Tage, EK ${eur(ekV(v))}${v.lp?', Listenpreis '+eur(v.lp):''}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('bestand')">Zum Bestand</button></div></div>`:''}
-  ${(()=>{const u=mahnRows().filter(x=>x.tage>0),rv=S.vehicles.filter(v=>v.status==='Reserviert'&&v.resBis&&v.resBis<today());return (u.length?`<div class="card"><h2>Überfällige Rechnungen (${u.length})</h2>${u.map(x=>`<div>${x.d.no} · ${esc(x.d.buyer.name)} · ${eur(x.offen)} · ${x.tage} Tage überfällig</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('belege')">Zum Mahnwesen</button></div></div>`:'')+(rv.length?`<div class="card"><h2>Reservierung abgelaufen (${rv.length})</h2>${rv.map(v=>`<div>${esc(vName(v))} · bis ${dt(v.resBis)}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('bestand')">Zum Bestand</button></div></div>`:'');})()}
+  ${(()=>{const u=mahnRows().filter(x=>x.tage>0),rv=VF().filter(v=>v.status==='Reserviert'&&v.resBis&&v.resBis<today());return (u.length?`<div class="card"><h2>Überfällige Rechnungen (${u.length})</h2>${u.map(x=>`<div>${x.d.no} · ${esc(x.d.buyer.name)} · ${eur(x.offen)} · ${x.tage} Tage überfällig</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('belege')">Zum Mahnwesen</button></div></div>`:'')+(rv.length?`<div class="card"><h2>Reservierung abgelaufen (${rv.length})</h2>${rv.map(v=>`<div>${esc(vName(v))} · bis ${dt(v.resBis)}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('bestand')">Zum Bestand</button></div></div>`:'');})()}
   <div class="card"><h2>Ablauf</h2><ol><li><b>Ankauf:</b> Verkäufer und Fahrzeug erfassen. Das Programm erstellt die Gutschrift und legt das Fahrzeug im Bestand an.</li>
   <li><b>Bestand:</b> Kosten und Listenpreis pflegen, Marge und Standzeit im Blick behalten.</li>
   <li><b>Verkauf:</b> Fahrzeug und Käufer wählen. Das Programm erstellt Kaufvertrag mit AGB, Anlage und Rechnung.</li>
@@ -564,7 +697,7 @@ function kalkUse(){if(kalkMax>0&&$('a_preis')){$('a_preis').value=kalkMax;$('a_p
 let preVeh='';
 function verkaufFuer(id){preVeh=id;go('verkauf');}
 function verkauf(){
-  const best=S.vehicles.filter(aktiv);const sel=preVeh;preVeh='';
+  const best=VF().filter(aktiv);const sel=preVeh;preVeh='';
   return `<div class="card"><h2>Fahrzeugverkauf, Kaufvertrag und Rechnung</h2>
   ${best.length?'':'<p class="hint">Kein Fahrzeug im Bestand. Bitte zuerst einen Ankauf erfassen.</p>'}
   <div class="g">${SEL('s_firma','Verkauf durch Firma',FSEL(),S.cur||'j')}</div><h3>Fahrzeug</h3><div class="g">${SEL('s_veh','Fahrzeug aus Bestand',[['','– wählen –'],...best.map(v=>[v.id,vName(v)+' – EK '+eur(v.ek)+(v.status==='Reserviert'?' (reserviert)':'')])],sel,'onchange="vehChanged()"')}</div>
@@ -650,7 +783,7 @@ function saveVerkauf(){
 let detailId=null,bFilter='aktiv',bQuery='';
 function bFiltered(){
   const q=bQuery.toLowerCase();
-  return S.vehicles.filter(v=>(bFilter==='alle'||(bFilter==='aktiv'?aktiv(v):v.status===bFilter))&&(!q||(vName(v)+' '+v.fin+' '+v.nr+' '+v.kz).toLowerCase().includes(q)));
+  return VF().filter(v=>(bFilter==='alle'||(bFilter==='aktiv'?aktiv(v):v.status===bFilter))&&(!q||(vName(v)+' '+v.fin+' '+v.nr+' '+v.kz).toLowerCase().includes(q)));
 }
 function bTable(l){
   return `<table><tr><th>Nr.</th><th>Fahrzeug</th><th>km</th><th>Tage</th><th>EK ${PM==='netto'?'netto':'brutto'}</th><th>Kosten</th><th>Listenpreis</th><th>Status</th><th></th></tr>
@@ -666,6 +799,22 @@ function bestand(){
   <div id="b_list">${bTable(bFiltered())}</div>
   <div class="row"><button class="b s sm" onclick="exportBestandCSV()">Bestand als CSV</button><button class="b s sm" onclick="exportBoerseCSV()">Börsen-CSV (zum Inserieren)</button></div></div>`;
 }
+function nachtragen(id){
+  const v=S.vehicles.find(x=>x.id===id);if(!v)return;
+  const F2=[['fin','FIN','n_fin'],['kz','Kennzeichen','n_kz'],['ez','Erstzulassung','n_ez'],['hsn','HSN/TSN','n_hsn'],['hu','HU bis','n_hu'],['km','Kilometerstand','n_km']];
+  const ch=[];
+  for(const [k,l,i] of F2){let n=(val(i)||'').trim();if(k==='fin')n=n.toUpperCase();if(n!==(v[k]||''))ch.push({k,l,alt:v[k]||'',neu:n});}
+  if(!ch.length){alert('Es wurde nichts geändert.');return;}
+  const f=ch.find(c=>c.k==='fin');
+  if(f&&f.neu){if(!/^[A-HJ-NPR-Z0-9]{17}$/.test(f.neu)){alert('Die FIN muss 17 Stellen haben (ohne I, O, Q).');return;}
+    if(S.vehicles.some(x=>x.id!==v.id&&x.fin===f.neu)){alert('Diese FIN ist bei einem anderen Fahrzeug schon eingetragen.');return;}}
+  const docs=S.docs.filter(d=>d.veh&&d.veh.id===v.id);
+  if(!confirm('Nachtragen: '+ch.map(c=>c.l+' = '+(c.neu||'leer')).join(', ')+'\n\nDas wird im Fahrzeug und in '+docs.length+' Beleg(en) dazu mit Datum vermerkt. Fortfahren?'))return;
+  const dat=today();
+  for(const c of ch)v[c.k]=c.neu;
+  for(const d of docs){d.veh=d.veh||{};for(const c of ch){d.veh[c.k]=c.neu;d.veh.nachtr=(d.veh.nachtr||[]).concat([{datum:dat,feld:c.l,alt:c.alt,neu:c.neu}]);}}
+  save();render();alert('Nachgetragen in '+docs.length+' Beleg(en).');
+}
 function vehDetail(){
   const v=S.vehicles.find(x=>x.id===detailId);if(!v){detailId=null;return bestand();}
   const lp=+v.lp||0,k=vKosten(v),pr=lp?profit(v,lp,v.steuer):null;
@@ -676,12 +825,18 @@ function vehDetail(){
   ${aktiv(v)?SEL('d_st','Status',[['Bestand','Im Bestand'],['Reserviert','Reserviert']],v.status):''}${F('d_note','Notiz',v.note||'')}</div>
   <div class="row"><button class="b sm" onclick="saveDetail('${v.id}')">Speichern</button>${aktiv(v)?`<button class="b s sm" onclick="verkaufFuer('${v.id}')">Verkaufen</button>`:''}</div>
   ${vehAktionen(v)}
+  <h3>Fahrzeugdaten nachtragen</h3>
+  <div class="hint">Zum Beispiel die FIN, wenn sie erst bei Lieferung vorliegt. Der Wert wird im Fahrzeug und in allen Belegen dazu (Kaufvertrag, Rechnung, Gutschrift) eingetragen und dort mit Datum als Nachtrag vermerkt. Die Belegnummern und Beträge bleiben unverändert.</div>
+  <div class="g">${F('n_fin','FIN',v.fin||'','text','maxlength="17"')}${F('n_kz','Kennzeichen',v.kz||'')}${F('n_ez','Erstzulassung',v.ez||'','date')}${F('n_hsn','HSN/TSN',v.hsn||'')}${F('n_hu','HU bis',v.hu||'')}${F('n_km','Kilometerstand',v.km||'')}</div>
+  <div class="row"><button class="b sm" onclick="nachtragen('${v.id}')">Nachtragen</button></div>
   ${vehMarketing(v)}
-  <h3>Kosten nach dem Ankauf (netto)</h3>
-  <table><tr><th>Datum</th><th>Beschreibung</th><th>Betrag</th><th></th></tr>
-  ${(v.kosten||[]).map(c=>`<tr><td>${dt(c.datum)}</td><td>${esc(c.text)}</td><td>${eur(c.betrag)}</td><td><button class="b s sm" onclick="delKosten('${v.id}','${c.id}')">Löschen</button></td></tr>`).join('')||'<tr><td colspan="4">Noch keine Kosten.</td></tr>'}</table>
-  <div class="g" style="margin-top:8px">${F('c_text','Beschreibung (z. B. Aufbereitung, Reifen, HU)')}${F('c_betrag','Betrag netto','','number','step="0.01"')}${F('c_datum','Datum',today(),'date')}</div>
+  <h3>Fahrzeugkosten (Abholung, Zulassung, Reparatur, Teile …)</h3>
+  <table><tr><th>Datum</th><th>Art</th><th>Beschreibung / Lieferant</th><th>Netto</th><th>MwSt</th><th>Brutto</th><th></th></tr>
+  ${(v.kosten||[]).slice().sort((x,y)=>String(x.datum).localeCompare(String(y.datum))).map(c=>`<tr><td>${dt(c.datum)}</td><td>${esc(kArt(c))}</td><td>${esc(c.text||'')}${c.lief?'<div class="hint">'+esc(c.lief)+(c.rnr?' · Beleg '+esc(c.rnr):'')+'</div>':(c.rnr?'<div class="hint">Beleg '+esc(c.rnr)+'</div>':'')}</td><td>${eur(c.betrag)}</td><td>${+c.ust||0} %</td><td>${eur(kBrutto(c))}</td><td><button class="b s sm" onclick="delKosten('${v.id}','${c.id}')">Löschen</button></td></tr>`).join('')||'<tr><td colspan="7">Noch keine Kosten.</td></tr>'}
+  ${(v.kosten||[]).length?`<tr><td colspan="3"><b>Summe</b></td><td><b>${eur(k)}</b></td><td></td><td><b>${eur((v.kosten||[]).reduce((a,c)=>a+kBrutto(c),0))}</b></td><td></td></tr>`:''}</table>
+  <div class="g" style="margin-top:8px">${SEL('c_art','Art',KARTEN.map(x=>[x,x]),'Abholung / Transport')}${F('c_text','Beschreibung (z. B. Bremsbeläge vorne)')}${F('c_lief','Lieferant / Werkstatt / Behörde')}${F('c_rnr','Belegnummer')}${F('c_betrag','Betrag','','number','step="0.01"')}${SEL('c_bart','Betrag ist',[['netto','netto'],['brutto','brutto (inkl. MwSt)']],'netto')}${SEL('c_ust','MwSt',[['19','19 %'],['0','0 % (z. B. Gebühren, Zulassungsstelle)']],'19')}${F('c_datum','Datum',today(),'date')}</div>
   <div class="row"><button class="b s sm" onclick="addKosten('${v.id}')">Kosten hinzufügen</button></div>
+  <div class="hint">Den Beleg (Rechnung, Quittung) legen Sie unten in der Fahrzeugakte mit Art „Rechnung“ ab. In die Gewinnrechnung geht der Nettobetrag ein. Gebühren ohne MwSt (Zulassungsstelle) mit 0 % erfassen.</div>
   <h3>Fahrzeugakte: Fotos und Dokumente</h3><div id="akte" style="margin-bottom:8px"></div>
   <div class="g">${SEL('ak_kind','Art',[['Foto','Foto'],['Fahrzeugschein','Fahrzeugschein / Zulassung'],['Ausweis','Ausweis (nur mit Einwilligung)'],['Rechnung','Rechnung / Zollbescheid'],['Gutachten','Gutachten / HU-Bericht'],['Dokument','Sonstiges Dokument']],'Foto')}<label>Dateien<input type="file" id="ak_file" multiple accept="image/*,application/pdf"></label></div>
   <div class="row"><button class="b s sm" onclick="akteAdd('${v.id}')">Dateien speichern</button></div>
@@ -697,8 +852,12 @@ function saveDetail(id){
 }
 function addKosten(id){
   const v=S.vehicles.find(x=>x.id===id),b=parseFloat(val('c_betrag'));
-  if(!v||!val('c_text')||!(b>0)){alert('Bitte Beschreibung und Betrag eintragen.');return;}
-  (v.kosten=v.kosten||[]).push({id:uid(),datum:val('c_datum')||today(),text:val('c_text'),betrag:b});save();render();
+  if(!v||!(b>0)){alert('Bitte einen Betrag eintragen.');return;}
+  const art=val('c_art')||'Sonstiges',text=val('c_text');
+  if(!text&&art==='Sonstiges'){alert('Bitte eine Beschreibung eintragen.');return;}
+  const ust=parseFloat(val('c_ust'))||0,brutto=val('c_bart')==='brutto';
+  const netto=brutto?b/(1+ust/100):b,bru=brutto?b:b*(1+ust/100);
+  (v.kosten=v.kosten||[]).push({id:uid(),datum:val('c_datum')||today(),art,text:text||art,lief:val('c_lief'),rnr:val('c_rnr'),betrag:Math.round(netto*100)/100,ust,brutto:Math.round(bru*100)/100});save();render();
 }
 function delKosten(id,cid){const v=S.vehicles.find(x=>x.id===id);if(v&&confirm('Kostenposten löschen?')){v.kosten=(v.kosten||[]).filter(c=>c.id!==cid);save();render();}}
 function exportBestandCSV(){
@@ -782,7 +941,7 @@ function docProbe(d){
 const addDays=(s,n)=>{const x=new Date(s+'T12:00:00');x.setDate(x.getDate()+n);return x.toISOString().slice(0,10);};
 const mahnStufe=id=>S.docs.filter(x=>x.type==='mahnung'&&x.reId===id&&!x.storniert).length;
 function mahnRows(){
-  return S.docs.filter(d=>d.type==='rechnung'&&!d.storniert&&offen(d)>0.005).map(d=>{
+  return DF().filter(d=>d.type==='rechnung'&&!d.storniert&&offen(d)>0.005).map(d=>{
     const f=addDays(d.date,parseInt(S.settings.mahnTage)||14);return{d,faellig:f,tage:daysBetween(f,today())*(f<today()?1:-1),offen:offen(d),stufe:mahnStufe(d.id)};
   }).sort((a,b)=>b.tage-a.tage);
 }
@@ -882,7 +1041,7 @@ function preisschild(id){
   <div class="small">FIN ${esc(v.fin)} · ${esc(v.nr)}</div><p style="margin-top:40px"><b>${esc(S.settings.firma)}</b><br>${esc(S.settings.strasse)}, ${esc(S.settings.plz)} ${esc(S.settings.ort)} · Tel. ${esc(S.settings.tel)}</p></div>`);
 }
 function exportBoerseCSV(){
-  const l=S.vehicles.filter(v=>v.status==='Bestand');
+  const l=VF().filter(v=>v.status==='Bestand');
   if(!l.length){alert('Keine Fahrzeuge im Bestand.');return;}
   const miss=l.filter(v=>!(+v.lp>0));if(miss.length&&!confirm(miss.length+' Fahrzeug(e) ohne Listenpreis werden mit Preis 0 exportiert. Fortfahren?'))return;
   dl('boerse-'+today()+'.csv',['Fahrzeug-Nr','Marke','Modell','Erstzulassung','Kilometer','Leistung kW','Leistung PS','Kraftstoff','Farbe','FIN','Kennzeichen','HU','Vorbesitzer','Preis brutto','MwSt ausweisbar','Besteuerung','Unfall','Beschreibung'],
@@ -977,10 +1136,45 @@ function docST(d){
   ${(d.anz||d.izn)?`<p class="small">Bereits geleistete Zahlungen bzw. Inzahlungnahme (Anzahlung ${eur(d.anz)}, Inzahlungnahme ${eur(d.izn)}) werden gesondert rückabgewickelt.</p>`:''}
   <p class="small">Der Kaufvertrag zur stornierten Rechnung ${d.kvNo?'('+esc(d.kvNo)+') ':''}ist damit aufgehoben, soweit nicht anders vereinbart.</p>${bankFoot()}</div>`;
 }
+let kvEdit=null;
+function kvForm(){
+  const d=S.docs.find(x=>x.id===kvEdit);if(!d||d.type!=='kaufvertrag'){kvEdit=null;return belege();}
+  const v=d.veh,b=d.buyer,re=S.docs.find(x=>x.type==='rechnung'&&x.kvNo===d.no&&!x.storniert);
+  const signed=Object.keys(S.sigs||{}).some(k=>k.startsWith(d.id+'#'));
+  return `<div class="card"><div class="row" style="margin:0 0 10px"><button class="b s sm" onclick="kvEdit=null;render()">Abbrechen</button></div>
+  <h2>Kaufvertrag ${esc(d.no)} bearbeiten</h2>
+  <div class="hint">Die Belegnummer bleibt gleich. ${re?'Die zugehörige Rechnung '+esc(re.no)+' wird <b>nicht</b> verändert. Wenn sich Preis, Käufer oder Zahlungsbeträge ändern, muss sie storniert und neu erstellt werden.':''}${signed?' <b>Der Vertrag ist am Bildschirm unterschrieben. Nach dem Speichern wird die Unterschrift entfernt und muss neu geleistet werden.</b>':''}</div>
+  <h3>Fahrzeug</h3><div class="g">${F('e_marke','Marke',v.marke)}${F('e_modell','Modell',v.modell)}${F('e_fin','FIN',v.fin||'','text','maxlength="17"')}${F('e_ez','Erstzulassung',v.ez||'','date')}${F('e_km','Kilometerstand',v.km||'')}${F('e_kw','Leistung kW',v.kw||'')}${F('e_kraft','Kraftstoff',v.kraft||'')}${F('e_farbe','Farbe',v.farbe||'')}${F('e_kz','Kennzeichen',v.kz||'')}${F('e_hsn','HSN/TSN',v.hsn||'')}${F('e_hu','HU bis',v.hu||'')}${F('e_vb','Vorbesitzer',v.vb||'')}${F('e_unfall','Unfallschäden',v.unfall||'')}</div>
+  <label>Bemerkungen<textarea id="e_bem">${esc(v.bem||'')}</textarea></label>
+  <h3>Käufer</h3><div class="g">${SEL('e_ktyp','Art',[['privat','Privat (Verbraucher)'],['gewerblich','Gewerblich']],b.typ||'privat')}${F('e_kname','Name',b.name)}${F('e_kstr','Straße',b.strasse||'')}${F('e_kplz','PLZ',b.plz||'')}${F('e_kort','Ort',b.ort||'')}${F('e_ktel','Telefon',b.tel||'')}${F('e_kmail','E-Mail',b.email||'')}${F('e_kausw','Ausweis-Nr.',b.ausweis||'')}${F('e_kust','USt-IdNr.',b.ustid||'')}</div>
+  <h3>Preis und Bedingungen</h3><div class="g">${F('e_preis','Kaufpreis brutto',d.preis,'number','step="0.01"')}${F('e_anz','Anzahlung',d.anz||0,'number','step="0.01"')}${F('e_izn','Inzahlungnahme Wert',d.izn||0,'number','step="0.01"')}${F('e_iznb','Inzahlungnahme Fahrzeug',d.iznb||'')}${F('e_zahl','Zahlungsart',d.zahl||'')}${F('e_datum','Datum',d.date,'date')}${F('e_liefer','Übergabe',d.liefer||'')}${SEL('e_gew','Gewährleistung (Monate)',[['0','ausgeschlossen (nur gewerblich)'],['12','12 Monate'],['24','24 Monate']],String(d.gew))}${F('e_zub','Mitgegeben',d.zub||'')}${SEL('e_neu','Fahrzeugart',[['0','Gebrauchtwagen'],['1','Neufahrzeug / Tageszulassung']],d.neufz?'1':'0')}</div>
+  <label>Sonstige Vereinbarungen<textarea id="e_sonst">${esc(d.sonst||'')}</textarea></label>
+  <div class="row"><button class="b" onclick="kvSave()">Speichern</button></div></div>`;
+}
+function kvSave(){
+  const d=S.docs.find(x=>x.id===kvEdit);if(!d)return;
+  const o={preis:d.preis,anz:d.anz,izn:d.izn,buyer:d.buyer.name};
+  const fin=val('e_fin').toUpperCase();
+  if(fin&&!/^[A-HJ-NPR-Z0-9]{17}$/.test(fin)){alert('Die FIN muss 17 Stellen haben (ohne I, O, Q).');return;}
+  const preis=parseFloat(val('e_preis'));if(!(preis>0)||!val('e_kname')){alert('Bitte Käufer-Name und Kaufpreis ausfüllen.');return;}
+  const typ=val('e_ktyp');if(typ==='privat'&&val('e_gew')==='0'){alert('Gegenüber Verbrauchern ist ein Haftungsausschluss nicht zulässig.');return;}
+  const m={marke:'e_marke',modell:'e_modell',fin:null,ez:'e_ez',km:'e_km',kw:'e_kw',kraft:'e_kraft',farbe:'e_farbe',kz:'e_kz',hsn:'e_hsn',hu:'e_hu',vb:'e_vb',unfall:'e_unfall',bem:'e_bem'};
+  const veh=S.vehicles.find(x=>x.id===d.veh.id);
+  for(const k in m){const n=k==='fin'?fin:($(m[k]).value||'').trim();d.veh[k]=n;if(veh&&k!=='bem')veh[k]=n;}
+  d.buyer={...d.buyer,typ,name:val('e_kname'),strasse:val('e_kstr'),plz:val('e_kplz'),ort:val('e_kort'),tel:val('e_ktel'),email:val('e_kmail'),ausweis:val('e_kausw'),ustid:val('e_kust')};
+  Object.assign(d,{preis,anz:+val('e_anz')||0,izn:+val('e_izn')||0,iznb:val('e_iznb'),zahl:val('e_zahl'),date:val('e_datum')||d.date,liefer:val('e_liefer'),gew:val('e_gew'),zub:val('e_zub'),sonst:$('e_sonst').value.trim(),neufz:val('e_neu')==='1'});
+  if(d.neufz&&typ==='privat'&&d.gew==='12'){alert('Bei einem Neufahrzeug darf die Verjährung gegenüber einem Verbraucher nicht auf 12 Monate verkürzt werden. Bitte 24 Monate wählen.');return;}
+  let warn='';
+  const re=S.docs.find(x=>x.type==='rechnung'&&x.kvNo===d.no&&!x.storniert);
+  if(re&&(re.preis!==d.preis||re.anz!==d.anz||re.izn!==d.izn||re.buyer.name!==d.buyer.name))warn='\n\nAchtung: Preis, Zahlungsbeträge oder Käufer weichen jetzt von der Rechnung '+re.no+' ab. Die Rechnung bleibt unverändert. Bitte stornieren und neu erstellen.';
+  d.geaendert=(d.geaendert||[]).concat([{datum:today()}]);
+  let sg=0;for(const k of Object.keys(S.sigs||{}))if(k.startsWith(d.id+'#')){delete S.sigs[k];sg++;}
+  save();kvEdit=null;render();alert('Kaufvertrag gespeichert.'+(sg?' Die Unterschrift wurde entfernt.':'')+warn);
+}
 let bq='';
 function belegRows(){
   const q=bq.toLowerCase();
-  return [...S.docs].reverse().filter(d=>!q||(d.no+' '+tnOf(d)+' '+(d.seller||d.buyer).name+' '+vName(d.veh)).toLowerCase().includes(q)).map(d=>{
+  return [...DF()].reverse().filter(d=>!q||(d.no+' '+tnOf(d)+' '+(d.seller||d.buyer).name+' '+vName(d.veh)).toLowerCase().includes(q)).map(d=>{
     let z='',btn='';
     if(d.type==='rechnung'){
       if(d.storniert)z='<span class="tag">storniert ('+d.storniert+')</span>';
@@ -990,15 +1184,16 @@ function belegRows(){
     if(d.type==='ankauf')btn=d.storniert?` <span class="tag">storniert (${d.storniert})</span>`:` <button class="b s sm" onclick="stornoAnkauf('${d.id}')">Stornieren</button>`;
     if(d.type==='reservierung')btn=d.aufgehoben?` <span class="tag">${d.aufgehoben==='verkauft'?'in Verkauf umgesetzt':'aufgehoben'}</span>`:'';
     if(d.type==='angebot'){const av=S.vehicles.find(x=>x.id===d.veh.id);btn=av&&aktiv(av)?` <button class="b s sm" onclick="angebotUebernehmen('${d.id}')">In Verkauf übernehmen</button>`:'';}
-    if(d.type==='kaufvertrag')btn=` <button class="b s sm" onclick="protokoll('${d.id}')">Übergabeprotokoll</button> <button class="b s sm" onclick="zulassung('${d.id}')">Zulassung</button> <button class="b s sm" onclick="garFor='${d.id}';render()">Garantie</button>`;
+    if(d.type==='kaufvertrag')btn=` <button class="b s sm" onclick="protokoll('${d.id}')">Übergabeprotokoll</button> <button class="b s sm" onclick="zulassung('${d.id}')">Zulassung</button> <button class="b s sm" onclick="garFor='${d.id}';render()">Garantie</button> <button class="b s sm" onclick="kvEdit='${d.id}';render()">Bearbeiten</button>`;
     return `<tr><td>${d.no}${d.fid==='g'?' <span class="tag">Gutenberg</span>':''}</td><td>${tnOf(d)}</td><td>${dt(d.date)}</td><td>${esc((d.seller||d.buyer).name)}</td><td>${esc(vName(d.veh))}</td><td>${z}</td><td style="white-space:nowrap"><button class="b sm" onclick="openDoc('${d.id}')">Öffnen</button>${btn}</td></tr>`;
   }).join('')||'<tr><td colspan="7">Keine Belege.</td></tr>';
 }
 function belege(){
+  if(kvEdit)return kvForm();
   if(garFor)return garForm();
   return mahnCard()+`<div class="card"><h2>Belege</h2><label>Suche<input value="${esc(bq)}" oninput="bq=this.value;$('bl').innerHTML=belegRows()" placeholder="Nummer, Name, Fahrzeug"></label>
   <table style="margin-top:8px"><tr><th>Nr.</th><th>Art</th><th>Datum</th><th>Partner</th><th>Fahrzeug</th><th>Zahlung</th><th></th></tr><tbody id="bl">${belegRows()}</tbody></table>
-  <p class="hint">Erstellte Belege werden unveränderlich gespeichert (Aufbewahrungspflicht). Korrekturen erfolgen über Storno und neuen Beleg. Zahlungen werden getrennt gebucht und verändern den Beleg nicht.</p></div>`;
+  <p class="hint">Kaufverträge können jederzeit über „Bearbeiten“ geändert werden. Rechnungen, Gutschriften und Stornobelege werden unveränderlich gespeichert (Aufbewahrungspflicht), Korrekturen erfolgen dort über Storno und neuen Beleg. Zahlungen werden getrennt gebucht und verändern den Beleg nicht.</p></div>`;
 }
 function zahlungBuchen(id){
   const d=S.docs.find(x=>x.id===id);if(!d)return;
@@ -1044,7 +1239,7 @@ function vehTable(v){
   <tr><td>Kraftstoff / Leistung</td><td>${esc(v.kraft)}${v.kw?' / '+esc(v.kw)+' kW':''}</td></tr><tr><td>Farbe</td><td>${esc(v.farbe)}</td></tr>
   <tr><td>Kennzeichen / HSN-TSN</td><td>${esc(v.kz)} ${esc(v.hsn)}</td></tr><tr><td>HU</td><td>${esc(v.hu)}</td></tr>
   <tr><td>Vorbesitzer</td><td>${esc(v.vb)}</td></tr><tr><td>Unfallschäden</td><td>${esc(v.unfall)}</td></tr>
-  ${v.bem?`<tr><td>Bemerkungen</td><td>${esc(v.bem)}</td></tr>`:''}</table>`;
+  ${v.bem?`<tr><td>Bemerkungen</td><td>${esc(v.bem)}</td></tr>`:''}${(v.nachtr&&v.nachtr.length)?`<tr><td>Nachträge</td><td>${v.nachtr.map(n=>esc(dt(n.datum)+': '+n.feld+(n.alt?' geändert von „'+n.alt+'“ auf „'+n.neu+'“':' ergänzt: '+n.neu))).join('<br>')}</td></tr>`:''}</table>`;
 }
 function docAnkauf(d){
   const m=d.modus||'ankauf',s=d.seller,regel=d.steuer==='regel',netto=regel?d.preis/1.19:d.preis,ust=regel?d.preis-netto:0;
@@ -1099,8 +1294,8 @@ function calc(d){
 function docKV(d){
   const c=calc(d),b=d.buyer,gewTxt=d.gew==='0'?'Die Sachmängelhaftung ist ausgeschlossen (Verkauf an Unternehmer, siehe AGB Ziffer 7).':`Die Sachmängelansprüche verjähren ${d.gew==='24'?'in 24 Monaten':'in 12 Monaten'} ab Ablieferung (siehe AGB Ziffer 6).`;
   return `<div class="page">${sellerHead()}
-  <h1>Verbindliche Bestellung / Kaufvertrag über ein gebrauchtes Kraftfahrzeug</h1>
-  <div class="small">Nr. ${d.no} · Datum ${dt(d.date)}</div>
+  <h1>Verbindliche Bestellung / Kaufvertrag über ein ${d.neufz?'Kraftfahrzeug (Neufahrzeug, Tageszulassung)':'gebrauchtes Kraftfahrzeug'}</h1>
+  <div class="small">Nr. ${d.no} · Datum ${dt(d.date)}${(d.geaendert&&d.geaendert.length)?' · geändert am '+dt(d.geaendert[d.geaendert.length-1].datum):''}</div>
   <h4>Verkäufer</h4><p>${esc(S.settings.firma)}, ${esc(S.settings.strasse)}, ${esc(S.settings.plz)} ${esc(S.settings.ort)}</p>
   <h4>Käufer (${b.typ==='privat'?'Verbraucher':'Unternehmer'})</h4><p>${addr(b)}<br>${esc(b.tel)} ${esc(b.email)}${b.ausweis?'<br>Ausweis / Geb.-Datum: '+esc(b.ausweis):''}${b.ustid?'<br>USt-IdNr.: '+esc(b.ustid):''}</p>
   <h4>Kaufgegenstand</h4>${vehTable(d.veh)}
@@ -1132,7 +1327,7 @@ function docRE(d){
   <p>${addr(b)}</p><h1>Rechnung</h1>
   <div class="small">Rechnungs-Nr. ${d.no} · Rechnungsdatum ${dt(d.date)} · Lieferdatum ${dt(d.liefer)} · zu Kaufvertrag ${d.kvNo}</div>
   <table><tr><th>Pos.</th><th>Leistung</th><th style="text-align:right">Betrag</th></tr>
-  <tr><td>1</td><td>Gebrauchtfahrzeug ${esc(d.veh.marke)} ${esc(d.veh.modell)}<br>FIN ${esc(d.veh.fin)} · EZ ${dt(d.veh.ez)} · ${esc(d.veh.km)} km</td><td style="text-align:right">${eur(c.regel?c.netto:d.preis)}</td></tr></table>
+  <tr><td>1</td><td>${d.neufz?'Neufahrzeug (Tageszulassung)':'Gebrauchtfahrzeug'} ${esc(d.veh.marke)} ${esc(d.veh.modell)}<br>FIN ${esc(d.veh.fin)} · EZ ${dt(d.veh.ez)} · ${esc(d.veh.km)} km</td><td style="text-align:right">${eur(c.regel?c.netto:d.preis)}</td></tr></table>
   <table class="sum" style="width:55%;margin-left:auto">
   ${c.regel?`<tr><td>Nettobetrag</td><td>${eur(c.netto)}</td></tr><tr><td>Umsatzsteuer 19 %</td><td>${eur(c.ust)}</td></tr>`:''}
   <tr><td><b>Rechnungsbetrag</b></td><td><b>${eur(d.preis)}</b></td></tr>
@@ -1192,7 +1387,7 @@ const LEAD_ST=['Neu','Kontaktiert','Probefahrt','Angebot','Gewonnen','Verloren']
 function leads0(){
   const l=[...S.leads].sort((a,b)=>(a.wv||'9999').localeCompare(b.wv||'9999'));
   return `<div class="card"><h2>Interessenten</h2><div class="g">${F('l_name','Name')}${F('l_tel','Telefon')}${F('l_mail','E-Mail')}
-  ${SEL('l_veh','Fahrzeug',[['','– offen / egal –'],...S.vehicles.filter(aktiv).map(v=>[v.id,vName(v)])],'')}${F('l_wv','Wiedervorlage','','date')}${F('l_note','Notiz')}</div>
+  ${SEL('l_veh','Fahrzeug',[['','– offen / egal –'],...VF().filter(aktiv).map(v=>[v.id,vName(v)])],'')}${F('l_wv','Wiedervorlage','','date')}${F('l_note','Notiz')}</div>
   <div class="row"><button class="b" onclick="addLead()">Interessent anlegen</button></div></div>
   <div class="card"><table><tr><th>Wiedervorlage</th><th>Name</th><th>Kontakt</th><th>Fahrzeug</th><th>Status</th><th>Notiz</th><th></th></tr>
   ${l.map(x=>{const v=S.vehicles.find(y=>y.id===x.veh);const due=x.wv&&x.wv<=today()&&!['Gewonnen','Verloren'].includes(x.status);
@@ -1211,7 +1406,7 @@ function delLead(id){if(confirm('Interessent löschen?')){S.leads=S.leads.filter
 let aMonat=today().slice(0,7);
 function auswertung(){
   const rows=verkaufsRows(aMonat),sm=k=>rows.reduce((a,r)=>a+r[k],0);
-  const ank=S.docs.filter(d=>d.type==='ankauf'&&!d.storniert&&String(d.date).startsWith(aMonat));
+  const ank=DF().filter(d=>d.type==='ankauf'&&!d.storniert&&String(d.date).startsWith(aMonat));
   const reg=rows.filter(r=>r.art==='regel'),dif=rows.filter(r=>r.art==='diff'),aus=rows.filter(r=>r.art==='ausfuhr'),igl=rows.filter(r=>r.art==='igl');
   const rs=(a,k)=>a.reduce((x,r)=>x+r[k],0);
   return `<div class="card"><h2>Auswertung</h2><div class="g">${F('am','Monat',aMonat,'month','onchange="aMonat=this.value||aMonat;render()"')}</div>
@@ -1219,6 +1414,7 @@ function auswertung(){
   <div class="kpis"><div class="kpi"><b>${rows.length}</b><span>Verkäufe</span></div><div class="kpi"><b>${eur(sm('preis'))}</b><span>Umsatz brutto</span></div>
   <div class="kpi"><b>${eur(sm('gewinn'))}</b><span>Gewinn (nach Steuer und Kosten)</span></div><div class="kpi"><b>${ank.length}</b><span>Ankäufe, ${eur(ank.reduce((a,d)=>a+d.preis,0))}</span></div></div>
   ${statistikCard()}
+  ${kostenCard()}
   <div class="card"><h3>Verkäufe</h3><table><tr><th>Datum</th><th>Rechnung</th><th>Fahrzeug</th><th>Käufer</th><th>VK</th><th>EK</th><th>Kosten</th><th>Steuer</th><th>Gewinn</th></tr>
   ${rows.map(r=>`<tr><td>${dt(r.datum)}</td><td>${r.no}</td><td>${esc(r.fz)}</td><td>${esc(r.kunde)}</td><td>${eur(r.preis)}</td><td>${eur(r.ek)}</td><td>${eur(r.kosten)}</td><td>${eur(r.steuer)}</td><td>${eur(r.gewinn)}</td></tr>`).join('')||'<tr><td colspan="9">Keine Verkäufe in diesem Monat.</td></tr>'}</table></div>
   <div class="card"><h3>Umsatzsteuer (Hilfswerte für die Voranmeldung)</h3><table class="k2">
@@ -1228,10 +1424,28 @@ function auswertung(){
   <tr><td>Steuerfreie Ausfuhrlieferungen (Drittland), ${aus.length} Fahrzeuge</td><td>${eur(rs(aus,'netto'))}</td></tr><tr><td>Steuerfreie innergemeinschaftliche Lieferungen, ${igl.length} Fahrzeuge (Meldung in der Zusammenfassenden Meldung)</td><td>${eur(rs(igl,'netto'))}</td></tr></table>
   <p class="hint">Nur Hilfswerte aus den erfassten Belegen. Vorsteuer aus Einkäufen und Kosten ist nicht enthalten. Die Differenzbesteuerung wird je Fahrzeug berechnet, eine negative Marge wird mit 0 angesetzt. Bitte mit Ihrem Steuerberater abstimmen.</p></div>`;
 }
+function kostenCard(){
+  const L=[];VF().forEach(v=>(v.kosten||[]).forEach(c=>L.push({v,c})));
+  const m=L.filter(x=>String(x.c.datum).startsWith(aMonat)),ge={},gm={};
+  L.forEach(x=>{const a=kArt(x.c);ge[a]=(ge[a]||0)+(+x.c.betrag||0);});
+  m.forEach(x=>{const a=kArt(x.c);gm[a]=(gm[a]||0)+(+x.c.betrag||0);});
+  const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
+  const arts=[...new Set([...Object.keys(ge)])].sort((a,b)=>ge[b]-ge[a]);
+  return `<div class="card"><h3>Fahrzeugkosten nach Art (${esc(n0(S.cur||'j'))})</h3>
+  <table><tr><th>Art</th><th>${esc(aMonat)}</th><th>Gesamt</th></tr>
+  ${arts.map(a=>`<tr><td>${esc(a)}</td><td>${eur(gm[a]||0)}</td><td>${eur(ge[a])}</td></tr>`).join('')||'<tr><td colspan="3">Noch keine Fahrzeugkosten erfasst.</td></tr>'}
+  <tr><td><b>Summe netto</b></td><td><b>${eur(sum(gm))}</b></td><td><b>${eur(sum(ge))}</b></td></tr></table>
+  <div class="hint">Alle Kosten, die Sie je Fahrzeug im Bestand erfassen (Abholung, An-/Abmeldung, Ersatzteile, Reparaturen …). Beträge netto.</div>
+  <div class="row"><button class="b s sm" onclick="exportKostenCSV()">Fahrzeugkosten als CSV</button></div></div>`;
+}
+function exportKostenCSV(){
+  const r=[];VF().forEach(v=>(v.kosten||[]).forEach(c=>r.push([c.datum,n0(S.cur||'j'),v.nr,vName(v),kArt(c),c.text||'',c.lief||'',c.rnr||'',num(c.betrag),(+c.ust||0)+' %',num(kBrutto(c))])));
+  dl('fahrzeugkosten-'+today()+'.csv',['Datum','Firma','Nr','Fahrzeug','Art','Beschreibung','Lieferant','Beleg','Netto','MwSt','Brutto'],r);
+}
 function statistikCard(){
   const MT={ankauf:'Ankauf mit Gutschrift',eingang:'Lieferantenrechnung',ige:'EU-Erwerb',einfuhr:'Einfuhr Drittland'};
   const g={};
-  S.docs.filter(d=>d.type==='ankauf'&&!d.storniert).forEach(d=>{
+  DF().filter(d=>d.type==='ankauf'&&!d.storniert).forEach(d=>{
     const k=d.quelle||(d.seller&&d.seller.typ==='gewerblich'?'Händler (ohne Angabe)':'Privat (ohne Angabe)');
     const e=g[k]=g[k]||{n:0,ek:0,vk:0,gew:0,tage:0,nv:0,modus:{}};
     e.n++;e.ek+=+d.preis||0;e.modus[d.modus||'ankauf']=1;
