@@ -107,15 +107,20 @@ const DEFAULT_LOGO='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAaQAAAEXCAYAAA
 // ---------- Zustand ----------
 const KEY='autohandel_v1';
 let S=load();
-function def(){return{settings:{logo:DEFAULT_LOGO,firma:'Autohaus Jung GmbH',strasse:'Ottersheimer Straße 12',plz:'76877',ort:'Offenbach an der Queich',tel:'01521 1787197',email:'info@jung-autohaus.de',ustid:'DE345354995',steuernr:'',hrb:'Amtsgericht Landau in der Pfalz, HRB 33154 · Geschäftsführer: Emrah Genc',iban:'DE84 5485 0010 1700 2445 26',bic:'SOLADES1SUW',bank:'Sparkasse Südpfalz',agb:AGB_DEFAULT,zahlungsziel:'sofort bei Übergabe',mahnTage:'14'},cnt:{AN:0,KV:0,RE:0},vehicles:[],contacts:[],docs:[],leads:[],zahlungen:[],aleads:[],sigs:{}};}
-function load(){try{const r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);return Object.assign(def(),d,{settings:Object.assign(def().settings,d.settings)})}}catch(e){}return def();}
+function G2(){return{logo:'',firma:'Gutenberg Automobile GmbH',strasse:'Friedenstraße 62a',plz:'76767',ort:'Hagenbach',tel:'0173 2764556',email:'info@autohaus-gutenberg.de',ustid:'DE333018113',steuernr:'',hrb:'Handelnd unter „Autohaus Gutenberg“ · Amtsgericht Landau in der Pfalz, HRB 32636 · Geschäftsführer: Franc Shtrepi',iban:'',bic:'',bank:'',agb:AGB_DEFAULT,zahlungsziel:'sofort bei Übergabe',mahnTage:'14'};}
+function def(){return{settings:{logo:DEFAULT_LOGO,firma:'Autohaus Jung GmbH',strasse:'Ottersheimer Straße 12',plz:'76877',ort:'Offenbach an der Queich',tel:'01521 1787197',email:'info@jung-autohaus.de',ustid:'DE345354995',steuernr:'',hrb:'Amtsgericht Landau in der Pfalz, HRB 33154 · Geschäftsführer: Emrah Genc',iban:'DE84 5485 0010 1700 2445 26',bic:'SOLADES1SUW',bank:'Sparkasse Südpfalz',agb:AGB_DEFAULT,zahlungsziel:'sofort bei Übergabe',mahnTage:'14'},settings2:G2(),cur:'j',cnt:{AN:0,KV:0,RE:0},vehicles:[],contacts:[],docs:[],leads:[],zahlungen:[],aleads:[],sigs:{}};}
+function load(){try{const r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);return Object.assign(def(),d,{settings:Object.assign(def().settings,d.settings),settings2:Object.assign(G2(),d.settings2)})}}catch(e){}return def();}
+const firm=f=>f==='g'?S.settings2:S.settings;
+const FSEL=()=>[['j','Autohaus Jung (Jung GmbH)'],['g','Autohaus Gutenberg (Gutenberg Automobile GmbH)']];
+function withFirm(f,fn){const o=S.settings;S.settings=firm(f||'j');try{return fn();}finally{S.settings=o;}}
+function fidOf(key){const k=String(key||'');const a=S.docs.find(x=>x.id===k)||S.docs.find(x=>x.id===k.slice(2));if(a)return a.fid||'j';const v=S.vehicles.find(x=>x.id===k.slice(2))||S.vehicles.find(x=>x.id===k);return(v&&v.efid)||S.cur||'j';}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Speichern im Browser nicht möglich. Bitte Sicherung exportieren.')}}
 const uid=()=>Math.random().toString(36).slice(2,10);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const eur=n=>(Number(n)||0).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
 const dt=s=>s?s.split('-').reverse().join('.'):'';
 const today=()=>new Date().toISOString().slice(0,10);
-function nextNo(p){S.cnt[p]=(S.cnt[p]||0)+1;return p+'-'+new Date().getFullYear()+'-'+String(S.cnt[p]).padStart(4,'0');}
+function nextNo(p,f){const g=f==='g',k=g?p+'G':p;S.cnt[k]=(S.cnt[k]||0)+1;return p+(g?'-G':'')+'-'+new Date().getFullYear()+'-'+String(S.cnt[k]).padStart(4,'0');}
 const $=id=>document.getElementById(id);
 const val=id=>($(id)?$(id).value.trim():'');
 
@@ -143,7 +148,7 @@ const offen=d=>calc(d).rest-zahlungenZu(d.id).reduce((a,z)=>a+z.betrag,0);
 function verkaufsRows(m){
   return S.docs.filter(d=>d.type==='rechnung'&&!d.storniert&&String(d.date).startsWith(m)).map(d=>{
     const v=S.vehicles.find(x=>x.id===d.veh.id)||d.veh,p=profit(v,d.preis,d.steuer);
-    return{vid:d.veh.id,datum:d.date,no:d.no,fz:vName(d.veh),preis:d.preis,netto:d.steuer==='regel'?d.preis/1.19:d.preis,ek:+v.ek||0,kosten:vKosten(v),steuer:p.steuer,gewinn:p.gewinn,art:d.steuer,kunde:d.buyer.name};
+    return{vid:d.veh.id,datum:d.date,no:d.no,fz:vName(d.veh),preis:d.preis,netto:d.steuer==='regel'?d.preis/1.19:d.preis,ek:+v.ek||0,kosten:vKosten(v),steuer:p.steuer,gewinn:p.gewinn,art:d.steuer,kunde:d.buyer.name,firma:d.fid==='g'?'Gutenberg':'Jung'};
   });
 }
 
@@ -186,7 +191,8 @@ async function akteAdd(vehId){
 
 // ---------- Anzeige von Belegen, Unterschrift am Bildschirm ----------
 let curDoc=null,curRender=null;
-function showDoc(key,fn){curDoc=key;curRender=fn;$('docs').innerHTML=fn();applySigs();$('overlay').style.display='block';window.scrollTo(0,0);}
+const curHtml=()=>withFirm(fidOf(curDoc),curRender);
+function showDoc(key,fn){curDoc=key;curRender=fn;$('docs').innerHTML=curHtml();applySigs();$('overlay').style.display='block';window.scrollTo(0,0);}
 function applySigs(){
   if(!curDoc)return;
   document.querySelectorAll('#docs .sign > div').forEach((el,i)=>{const g=S.sigs[curDoc+'#'+i];if(g)el.insertAdjacentHTML('afterbegin','<img src="'+g.img+'" alt="" style="display:block;max-height:60px;margin-bottom:2px">');});
@@ -212,9 +218,9 @@ function sigClear(){const c=$('sigc');c.getContext('2d').clearRect(0,0,c.width,c
 function sigSave(i){
   const c=$('sigc'),px=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let any=false;for(let k=3;k<px.length;k+=4){if(px[k]){any=true;break;}}
   if(!any){alert('Bitte zuerst unterschreiben.');return;}
-  S.sigs[curDoc+'#'+i]={img:c.toDataURL('image/png'),ts:new Date().toISOString()};save();$('docs').innerHTML=curRender();applySigs();signUI();
+  S.sigs[curDoc+'#'+i]={img:c.toDataURL('image/png'),ts:new Date().toISOString()};save();$('docs').innerHTML=curHtml();applySigs();signUI();
 }
-function sigDel(i){delete S.sigs[curDoc+'#'+i];save();$('docs').innerHTML=curRender();applySigs();signUI();}
+function sigDel(i){delete S.sigs[curDoc+'#'+i];save();$('docs').innerHTML=curHtml();applySigs();signUI();}
 
 // ---------- Navigation ----------
 const TABS=[['home','Übersicht'],['ankauf','Ankauf'],['verkauf','Verkauf'],['bestand','Bestand'],['leads','Anfragen'],['kunden','Kontakte'],['belege','Belege'],['auswertung','Auswertung'],['einst','Einstellungen']];
@@ -385,7 +391,7 @@ const ERKL=['Ich bin Eigentümer und verfügungsberechtigt.','Das Fahrzeug ist f
 const CB=(id,l,chk)=>`<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--tx)"><input type="checkbox" id="${id}" ${chk?'checked':''} style="width:auto;margin-top:3px">${l}</label>`;
 function ankauf(){
   return `${kalkCard()}<div class="card"><h2>Fahrzeugeinkauf</h2>
-  <div class="g">${SEL('a_modus','Einkaufsart',MODI,'ankauf','onchange="ankaufUpd()"')}${SEL('a_quelle','Quelle (für die Einkaufsstatistik)',QUELLEN.map(x=>[x,x]),'Privat (Anfrage Website)')}</div>
+  <div class="g">${SEL('a_firma','Einkauf für Firma',FSEL(),S.cur||'j')}${SEL('a_modus','Einkaufsart',MODI,'ankauf','onchange="ankaufUpd()"')}${SEL('a_quelle','Quelle (für die Einkaufsstatistik)',QUELLEN.map(x=>[x,x]),'Privat (Anfrage Website)')}</div>
   <h3 id="a_hv">Verkäufer</h3>${contactPick('a_')}<div style="height:8px"></div>${contactFields('a_')}
   <h3>Fahrzeug</h3>${vehFields()}
   <div class="m_ankauf">
@@ -467,11 +473,12 @@ async function saveAnkauf(){
     if(m==='ige'&&val('a_steuer')==='netto'&&!c.ustid&&!confirm('Für einen EU-Erwerb sollte die USt-IdNr. des Lieferanten erfasst sein. Trotzdem fortfahren?'))return;
   }
   storeContact(c);
+  const fid=val('a_firma')||'j';S.cur=fid;
   const sv=val('a_steuer');
   const steuer=(m==='ankauf'&&c.typ==='privat')?'keine':sv;
   const ek=m==='einfuhr'?preis+zoll:preis;
-  const veh={id:uid(),...v,ek,status:'Bestand',steuer:(sv==='regel'||sv==='netto')?'regel':'diff',ekNetto:(sv==='netto'),modus:m,quelle:val('a_quelle'),nr:'F-'+String(S.vehicles.length+1).padStart(4,'0')};
-  const doc={id:uid(),type:'ankauf',modus:m,quelle:val('a_quelle'),no:nextNo('AN'),date:val('a_datum')||today(),seller:c,veh,preis,steuer,zahl:val('a_zahl'),iban:val('a_iban'),unt:val('a_unt'),ident,pruef,zust,rnr,rdat,zoll,eust};
+  const veh={id:uid(),...v,ek,efid:fid,status:'Bestand',steuer:(sv==='regel'||sv==='netto')?'regel':'diff',ekNetto:(sv==='netto'),modus:m,quelle:val('a_quelle'),nr:'F-'+String(S.vehicles.length+1).padStart(4,'0')};
+  const doc={id:uid(),type:'ankauf',fid,modus:m,quelle:val('a_quelle'),no:nextNo('AN',fid),date:val('a_datum')||today(),seller:c,veh,preis,steuer,zahl:val('a_zahl'),iban:val('a_iban'),unt:val('a_unt'),ident,pruef,zust,rnr,rdat,zoll,eust};
   veh.ankaufDoc=doc.id;S.vehicles.push(veh);S.docs.push(doc);
   if(aLeadId){const l=(S.aleads||[]).find(x=>x.id===aLeadId);if(l){l.status='Gekauft';l.fz=veh.id;}aLeadId=null;}
   save();
@@ -523,7 +530,7 @@ function verkauf(){
   const best=S.vehicles.filter(aktiv);const sel=preVeh;preVeh='';
   return `<div class="card"><h2>Fahrzeugverkauf, Kaufvertrag und Rechnung</h2>
   ${best.length?'':'<p class="hint">Kein Fahrzeug im Bestand. Bitte zuerst einen Ankauf erfassen.</p>'}
-  <h3>Fahrzeug</h3><div class="g">${SEL('s_veh','Fahrzeug aus Bestand',[['','– wählen –'],...best.map(v=>[v.id,vName(v)+' – EK '+eur(v.ek)+(v.status==='Reserviert'?' (reserviert)':'')])],sel,'onchange="vehChanged()"')}</div>
+  <div class="g">${SEL('s_firma','Verkauf durch Firma',FSEL(),S.cur||'j')}</div><h3>Fahrzeug</h3><div class="g">${SEL('s_veh','Fahrzeug aus Bestand',[['','– wählen –'],...best.map(v=>[v.id,vName(v)+' – EK '+eur(v.ek)+(v.status==='Reserviert'?' (reserviert)':'')])],sel,'onchange="vehChanged()"')}</div>
   <div class="hint" id="s_vinfo"></div>
   <h3>Käufer</h3>${contactPick('k_')}<div style="height:8px"></div>${contactFields('k_')}
   <h3>Preis und Konditionen</h3><div class="g">${F('s_preis','Verkaufspreis (Endpreis; bei Netto-Export der Nettopreis)','','number','step="0.01" oninput="this.dataset.auto=\'\'"')}
@@ -544,7 +551,7 @@ function verkauf(){
   <div class="hint" id="s_hint"></div>
   <div class="row"><button class="b" onclick="saveVerkauf()">Kaufvertrag und Rechnung erstellen</button></div></div>`;
 }
-function vehChanged(){const v=S.vehicles.find(x=>x.id===val('s_veh'));if(v&&$('s_steuer'))$('s_steuer').value=v.steuer;verkaufUpd();}
+function vehChanged(){const v=S.vehicles.find(x=>x.id===val('s_veh'));if(v&&$('s_firma'))$('s_firma').value=v.efid||'j';if(v&&$('s_steuer'))$('s_steuer').value=v.steuer;verkaufUpd();}
 function verkaufUpd(){
   const v=S.vehicles.find(x=>x.id===val('s_veh'));
   $('s_vinfo').textContent=v?`EK ${eur(v.ek)} · Kosten ${eur(vKosten(v))}${v.lp?' · Listenpreis '+eur(v.lp):''} · ${v.km||'?'} km · EZ ${dt(v.ez)} · Standard-Besteuerung: ${v.steuer==='regel'?'Regel':'Differenz'}`:'';
@@ -581,18 +588,21 @@ function saveVerkauf(){
   if(izOn){const izf=val('iz_fin').toUpperCase();if(izf&&S.vehicles.some(x=>x.fin===izf&&aktiv(x))){alert('Das in Zahlung genommene Fahrzeug (FIN) ist bereits im Bestand.');return;}}
   const restBar=preis-(+val('s_anz')||0)-(+val('s_izn')||0);
   if(val('s_zahl').startsWith('Bar')&&restBar>=10000&&!k.ausweis&&!confirm('Barzahlung ab 10.000 EUR: Nach dem Geldwäschegesetz muss der Käufer identifiziert werden (Ausweis). Es ist keine Ausweis-Nr. eingetragen. Trotzdem fortfahren?'))return;
-  storeContact(k);
-  const d={veh:{...v},buyer:k,preis,steuer:st,ziel:(st==='ausfuhr'||st==='igl')?ziel:'',ausk:val('s_ausk'),abh:val('s_abh'),verzicht:st==='igl'&&val('s_verzicht')==='ja',anz:+val('s_anz')||0,izn:+val('s_izn')||0,iznb:val('s_iznb'),zahl:val('s_zahl'),date:val('s_datum')||today(),liefer:val('s_liefer'),gew:val('s_gew'),zub:val('s_zub'),hu:val('s_hu'),sonst:val('s_sonst'),agb:S.settings.agb};
-  const kv={id:uid(),type:'kaufvertrag',no:nextNo('KV'),...d};
-  const re={id:uid(),type:'rechnung',no:nextNo('RE'),...d,kvNo:kv.no};
+  const fid=val('s_firma')||'j',ef=v.efid||'j';
+  if(fid!==ef&&!confirm('Das Fahrzeug wurde von '+firm(ef).firma+' eingekauft, der Verkauf läuft über '+firm(fid).firma+'. Zwischen den beiden Firmen ist dafür eine eigene Rechnung nötig (Verkauf von '+firm(ef).firma+' an '+firm(fid).firma+'). Trotzdem fortfahren?'))return;
+  if(!firm(fid).iban&&!confirm('Für '+firm(fid).firma+' ist keine Bankverbindung (IBAN) hinterlegt. Kaufvertrag und Rechnung enthalten dann keine IBAN. Trotzdem fortfahren?'))return;
+  S.cur=fid;storeContact(k);
+  const d={fid,veh:{...v},buyer:k,preis,steuer:st,ziel:(st==='ausfuhr'||st==='igl')?ziel:'',ausk:val('s_ausk'),abh:val('s_abh'),verzicht:st==='igl'&&val('s_verzicht')==='ja',anz:+val('s_anz')||0,izn:+val('s_izn')||0,iznb:val('s_iznb'),zahl:val('s_zahl'),date:val('s_datum')||today(),liefer:val('s_liefer'),gew:val('s_gew'),zub:val('s_zub'),hu:val('s_hu'),sonst:val('s_sonst'),agb:firm(fid).agb};
+  const kv={id:uid(),type:'kaufvertrag',no:nextNo('KV',fid),...d};
+  const re={id:uid(),type:'rechnung',no:nextNo('RE',fid),...d,kvNo:kv.no};
   v.status='Verkauft';v.verkaufDoc=re.id;v.vk=preis;
   if(v.resDoc){const rd=S.docs.find(x=>x.id===v.resDoc);if(rd)rd.aufgehoben='verkauft';delete v.resDoc;delete v.resBis;}
   S.docs.push(kv,re);
   if(izOn){
     const izs=k.typ==='privat'?'keine':val('iz_steuer'),izp=+val('s_izn');
     const iv={art:'PKW',marke:izM,modell:val('iz_modell'),fin:val('iz_fin').toUpperCase(),ez:val('iz_ez'),km:val('iz_km'),kw:'',kraft:'',farbe:'',kz:val('iz_kz'),hsn:'',hu:'',vb:'',keys:'',unfall:'unbekannt',bem:'Inzahlungnahme aus '+kv.no};
-    const nv={id:uid(),...iv,ek:izp,status:'Bestand',steuer:izs==='regel'?'regel':'diff',ekNetto:false,modus:'ankauf',quelle:'Inzahlungnahme',nr:'F-'+String(S.vehicles.length+1).padStart(4,'0')};
-    const ad={id:uid(),type:'ankauf',modus:'ankauf',quelle:'Inzahlungnahme',no:nextNo('AN'),date:d.date,seller:k,veh:nv,preis:izp,steuer:izs,zahl:'Verrechnung mit Kauf',iban:'',unt:'Zulassungsbescheinigung Teil I und II, Schlüssel',ident:null,pruef:null,zust:null,kvNo:kv.no};
+    const nv={id:uid(),...iv,ek:izp,status:'Bestand',steuer:izs==='regel'?'regel':'diff',ekNetto:false,efid:fid,modus:'ankauf',quelle:'Inzahlungnahme',nr:'F-'+String(S.vehicles.length+1).padStart(4,'0')};
+    const ad={id:uid(),type:'ankauf',modus:'ankauf',quelle:'Inzahlungnahme',fid,no:nextNo('AN',fid),date:d.date,seller:k,veh:nv,preis:izp,steuer:izs,zahl:'Verrechnung mit Kauf',iban:'',unt:'Zulassungsbescheinigung Teil I und II, Schlüssel',ident:null,pruef:null,zust:null,kvNo:kv.no};
     nv.ankaufDoc=ad.id;S.vehicles.push(nv);S.docs.push(ad);
     setTimeout(()=>alert('Das in Zahlung genommene Fahrzeug ist jetzt im Bestand. Die Gutschrift '+ad.no+' mit Verrechnung finden Sie unter Belege.'),50);
   }
@@ -686,7 +696,7 @@ function reservieren(vid){
   if(bis<today()){alert('Die Frist liegt in der Vergangenheit.');return;}
   if(anz>0&&val('rs_zahl')==='Barzahlung'&&anz>=10000&&!c.ausweis&&!confirm('Barzahlung ab 10.000 EUR: Identifizierung nach Geldwäschegesetz nötig, kein Ausweis erfasst. Trotzdem fortfahren?'))return;
   storeContact(c);
-  const d={id:uid(),type:'reservierung',no:nextNo('RV'),date:today(),buyer:c,veh:{...v},preis:parseFloat(val('rs_preis'))||0,anz,zahl:val('rs_zahl'),bis,note:val('rs_note')};
+  const d={id:uid(),type:'reservierung',fid:v.efid||'j',no:nextNo('RV',v.efid||'j'),date:today(),buyer:c,veh:{...v},preis:parseFloat(val('rs_preis'))||0,anz,zahl:val('rs_zahl'),bis,note:val('rs_note')};
   v.status='Reserviert';v.resDoc=d.id;v.resBis=bis;S.docs.push(d);save();render();openDoc(d.id);
 }
 function resAufheben(vid){
@@ -700,7 +710,7 @@ function probefahrt(vid){
   if(!c.name||!val('pf_fs')){alert('Bitte Name und Führerschein-Nummer eintragen.');return;}
   if(!val('pf_von')||!val('pf_bis')){alert('Bitte Beginn und Rückgabe eintragen.');return;}
   storeContact(c);
-  const d={id:uid(),type:'probefahrt',no:nextNo('PF'),date:today(),buyer:c,veh:{...v},fs:{nr:val('pf_fs'),klasse:val('pf_klasse'),dat:val('pf_fsdat'),beh:val('pf_fsbeh'),geb:val('pf_geb')},von:val('pf_von'),bis:val('pf_bis'),kmv:val('pf_kmv'),sb:parseFloat(val('pf_sb'))||0,kz:val('pf_kz')};
+  const d={id:uid(),type:'probefahrt',fid:v.efid||'j',no:nextNo('PF',v.efid||'j'),date:today(),buyer:c,veh:{...v},fs:{nr:val('pf_fs'),klasse:val('pf_klasse'),dat:val('pf_fsdat'),beh:val('pf_fsbeh'),geb:val('pf_geb')},von:val('pf_von'),bis:val('pf_bis'),kmv:val('pf_kmv'),sb:parseFloat(val('pf_sb'))||0,kz:val('pf_kz')};
   S.docs.push(d);save();render();openDoc(d.id);
 }
 const dtm=s=>s?dt(s.slice(0,10))+' '+s.slice(11,16)+' Uhr':'';
@@ -750,7 +760,7 @@ function mahnen(id){
   const stufe=mahnStufe(id)+1;if(stufe>3)return;
   const gb=prompt('Mahngebühr / Verzugspauschale in EUR (0 = keine)'+(stufe>1&&d.buyer.typ==='gewerblich'?'. Bei Unternehmern ist eine Pauschale von 40 EUR möglich (§ 288 Abs. 5 BGB)':''),stufe>1&&d.buyer.typ==='gewerblich'?'40':'0');
   if(gb===null)return;
-  const m={id:uid(),type:'mahnung',no:nextNo('MA'),date:today(),buyer:d.buyer,veh:d.veh,reId:d.id,reNo:d.no,reDate:d.date,betrag:offen(d),stufe,frist:addDays(today(),stufe===3?5:7),gebuehr:parseFloat(String(gb).replace(',','.'))||0};
+  const m={id:uid(),type:'mahnung',fid:d.fid||'j',no:nextNo('MA',d.fid||'j'),date:today(),buyer:d.buyer,veh:d.veh,reId:d.id,reNo:d.no,reDate:d.date,betrag:offen(d),stufe,frist:addDays(today(),stufe===3?5:7),gebuehr:parseFloat(String(gb).replace(',','.'))||0};
   S.docs.push(m);save();render();openDoc(m.id);
 }
 function docMahn(d){
@@ -771,7 +781,7 @@ function angebotV(vid){
   if(!c.name||!(preis>0)){alert('Bitte Name und Angebotspreis eintragen.');return;}
   if(v.steuer==='regel'&&st==='diff'){alert('Dieses Fahrzeug wurde regelbesteuert eingekauft. Differenzbesteuerung ist nicht zulässig.');return;}
   storeContact(c);
-  const d={id:uid(),type:'angebot',no:nextNo('AV'),date:today(),buyer:c,veh:{...v},preis,steuer:st,bis:val('ag_bis'),zub:val('ag_zub'),note:val('ag_note')};
+  const d={id:uid(),type:'angebot',fid:v.efid||'j',no:nextNo('AV',v.efid||'j'),date:today(),buyer:c,veh:{...v},preis,steuer:st,bis:val('ag_bis'),zub:val('ag_zub'),note:val('ag_note')};
   S.docs.push(d);save();render();openDoc(d.id);
 }
 function docAngebotV(d){
@@ -819,7 +829,7 @@ function inseratText(v){
     v.bem?'\nAusstattung / Hinweise:\n'+v.bem:'','',
     v.lp?`Preis: ${eur(v.lp)} (${st})`:'Preis auf Anfrage',
     'Gebrauchtfahrzeug. Fahrzeug-Ident-Nr.: '+(v.fin||''),'',
-    `${S.settings.firma}, ${S.settings.strasse}, ${S.settings.plz} ${S.settings.ort}`,`Tel. ${S.settings.tel} · ${S.settings.email}`].filter((x,i,a)=>x!==''||a[i-1]!=='').join('\n');
+    `${firm(v.efid).firma}, ${firm(v.efid).strasse}, ${firm(v.efid).plz} ${firm(v.efid).ort}`,`Tel. ${firm(v.efid).tel} · ${firm(v.efid).email}`].filter((x,i,a)=>x!==''||a[i-1]!=='').join('\n');
 }
 function inseratZeigen(id){const v=S.vehicles.find(x=>x.id===id);if(!v)return;$('ins_box').style.display='block';$('ins_txt').value=inseratText(v);}
 function preisschild(id){
@@ -863,7 +873,7 @@ function garForm(){
 function garSave(){
   const kv=S.docs.find(x=>x.id===garFor);if(!kv)return;
   if(!val('ga_geber')){alert('Bitte den Garantiegeber eintragen.');return;}
-  const d={id:uid(),type:'garantie',no:nextNo('GA'),date:today(),buyer:kv.buyer,veh:kv.veh,kvNo:kv.no,geber:val('ga_geber'),gnr:val('ga_nr'),mon:parseInt(val('ga_mon'))||12,beg:val('ga_beg'),umf:val('ga_umf'),sb:parseFloat(val('ga_sb'))||0,max:parseFloat(val('ga_max'))||0,preis:parseFloat(val('ga_preis'))||0};
+  const d={id:uid(),type:'garantie',fid:kv.fid||'j',no:nextNo('GA',kv.fid||'j'),date:today(),buyer:kv.buyer,veh:kv.veh,kvNo:kv.no,geber:val('ga_geber'),gnr:val('ga_nr'),mon:parseInt(val('ga_mon'))||12,beg:val('ga_beg'),umf:val('ga_umf'),sb:parseFloat(val('ga_sb'))||0,max:parseFloat(val('ga_max'))||0,preis:parseFloat(val('ga_preis'))||0};
   S.docs.push(d);save();garFor=null;tab='belege';render();openDoc(d.id);
 }
 function docGarantie(d){
@@ -884,7 +894,7 @@ function stornoAnkauf(id){
   const grund=prompt('Grund der Stornierung des Ankaufs:','Rückabwicklung des Ankaufs');
   if(grund===null)return;
   const {id:_i,no:_n,type:_t,...rest}=a;delete rest.storniert;
-  const st={id:uid(),type:'ankaufstorno',no:nextNo('SA'),...rest,date:today(),origNo:a.no,origDate:a.date,origId:a.id,grund:grund.trim()};
+  const st={id:uid(),type:'ankaufstorno',no:nextNo('SA',a.fid||'j'),...rest,date:today(),origNo:a.no,origDate:a.date,origId:a.id,grund:grund.trim()};
   a.storniert=st.no;
   if(v){v.status='Storniert';}
   S.docs.push(st);save();render();openDoc(st.id);
@@ -908,7 +918,7 @@ function stornieren(id){
   if(grund===null)return;
   const back=confirm('Fahrzeug wieder in den Bestand zurücknehmen?\nOK = ja, Abbrechen = nein (Fahrzeug bleibt als verkauft)');
   const {id:_i,no:_n,type:_t,...rest}=r;delete rest.storniert;
-  const st={id:uid(),type:'storno',no:nextNo('ST'),...rest,date:today(),origNo:r.no,origDate:r.date,origId:r.id,grund:grund.trim()};
+  const st={id:uid(),type:'storno',no:nextNo('ST',r.fid||'j'),...rest,date:today(),origNo:r.no,origDate:r.date,origId:r.id,grund:grund.trim()};
   r.storniert=st.no;
   const v=S.vehicles.find(x=>x.verkaufDoc===r.id);
   if(v&&back){v.status='Bestand';delete v.verkaufDoc;delete v.vk;}
@@ -943,7 +953,7 @@ function belegRows(){
     if(d.type==='reservierung')btn=d.aufgehoben?` <span class="tag">${d.aufgehoben==='verkauft'?'in Verkauf umgesetzt':'aufgehoben'}</span>`:'';
     if(d.type==='angebot'){const av=S.vehicles.find(x=>x.id===d.veh.id);btn=av&&aktiv(av)?` <button class="b s sm" onclick="angebotUebernehmen('${d.id}')">In Verkauf übernehmen</button>`:'';}
     if(d.type==='kaufvertrag')btn=` <button class="b s sm" onclick="protokoll('${d.id}')">Übergabeprotokoll</button> <button class="b s sm" onclick="zulassung('${d.id}')">Zulassung</button> <button class="b s sm" onclick="garFor='${d.id}';render()">Garantie</button>`;
-    return `<tr><td>${d.no}</td><td>${tnOf(d)}</td><td>${dt(d.date)}</td><td>${esc((d.seller||d.buyer).name)}</td><td>${esc(vName(d.veh))}</td><td>${z}</td><td style="white-space:nowrap"><button class="b sm" onclick="openDoc('${d.id}')">Öffnen</button>${btn}</td></tr>`;
+    return `<tr><td>${d.no}${d.fid==='g'?' <span class="tag">Gutenberg</span>':''}</td><td>${tnOf(d)}</td><td>${dt(d.date)}</td><td>${esc((d.seller||d.buyer).name)}</td><td>${esc(vName(d.veh))}</td><td>${z}</td><td style="white-space:nowrap"><button class="b sm" onclick="openDoc('${d.id}')">Öffnen</button>${btn}</td></tr>`;
   }).join('')||'<tr><td colspan="7">Keine Belege.</td></tr>';
 }
 function belege(){
@@ -1196,8 +1206,8 @@ function statistikCard(){
   <p class="hint">So sehen Sie, welche Quelle (Privat, Börse, Händler, Inzahlungnahme, Import) das meiste Geld bringt. Gewinn nach Steuer und Kosten, nur für bereits verkaufte Fahrzeuge.</p></div>`;
 }
 function exportCSV(){
-  dl('verkaeufe-'+aMonat+'.csv',['Datum','Rechnung','Fahrzeug','Kaeufer','Besteuerung','Verkaufspreis brutto','Netto','Einkaufspreis','Kosten','Steuer','Gewinn'],
-    verkaufsRows(aMonat).map(r=>[r.datum,r.no,r.fz,r.kunde,({regel:'Regel',diff:'Differenz',ausfuhr:'Ausfuhr steuerfrei',igl:'igL steuerfrei'})[r.art]||r.art,num(r.preis),num(r.netto),num(r.ek),num(r.kosten),num(r.steuer),num(r.gewinn)]));
+  dl('verkaeufe-'+aMonat+'.csv',['Datum','Firma','Rechnung','Fahrzeug','Kaeufer','Besteuerung','Verkaufspreis brutto','Netto','Einkaufspreis','Kosten','Steuer','Gewinn'],
+    verkaufsRows(aMonat).map(r=>[r.datum,r.firma,r.no,r.fz,r.kunde,({regel:'Regel',diff:'Differenz',ausfuhr:'Ausfuhr steuerfrei',igl:'igL steuerfrei'})[r.art]||r.art,num(r.preis),num(r.netto),num(r.ek),num(r.kosten),num(r.steuer),num(r.gewinn)]));
 }
 
 // ---------- Übergabeprotokoll ----------
@@ -1214,13 +1224,14 @@ function protokoll(id){
 }
 
 // ---------- Einstellungen ----------
-function einst(){
+function einst(){const c=S.cur||'j';return `<div class="card"><h2>Firma wählen</h2><div class="row"><button class="b ${c==='j'?'':'s'}" onclick="S.cur='j';render()">Autohaus Jung</button><button class="b ${c==='g'?'':'s'}" onclick="S.cur='g';render()">Autohaus Gutenberg</button></div><p class="hint">Die Angaben unten gelten für die gewählte Firma. Für Gutenberg fehlen noch IBAN und Bank, Steuernummer und das Logo.</p></div>`+withFirm(c,einst0);}
+function einst0(){
   const s=S.settings;
   return `<div class="card"><h2>Firmendaten</h2><div class="g">${F('e_firma','Firma',s.firma)}${F('e_strasse','Straße',s.strasse)}${F('e_plz','PLZ',s.plz)}${F('e_ort','Ort',s.ort)}${F('e_tel','Telefon',s.tel)}${F('e_email','E-Mail',s.email)}
   ${F('e_ustid','USt-IdNr.',s.ustid)}${F('e_steuernr','Steuernummer',s.steuernr)}${F('e_hrb','Handelsregister / Inhaber',s.hrb)}${F('e_bank','Bank',s.bank)}${F('e_iban','IBAN',s.iban)}${F('e_bic','BIC',s.bic)}${F('e_ziel','Zahlungsziel (Text)',s.zahlungsziel)}${F('e_mahn','Tage bis zur Zahlungserinnerung (ab Rechnungsdatum)',s.mahnTage||'14','number')}</div>
   <h3>Logo</h3><div class="row" style="align-items:center;margin-top:0">${s.logo?`<img src="${s.logo}" alt="Logo" style="max-height:60px;background:#fff;padding:4px;border:1px solid var(--bd)">`:'<span class="hint">Kein Logo hinterlegt</span>'}
   <label class="b s" style="margin:0;cursor:pointer;display:inline-block;padding:9px 16px;border-radius:6px;border:1px solid var(--bd)">Logo hochladen (PNG/JPG)<input type="file" accept="image/png,image/jpeg" style="display:none" onchange="uploadLogo(this.files[0])"></label>
-  ${s.logo?'<button class="b s" onclick="S.settings.logo=\'\';save();render()">Logo entfernen</button>':''}</div>
+  ${s.logo?'<button class="b s" onclick="firm(S.cur).logo=\'\';save();render()">Logo entfernen</button>':''}</div>
   <h3>AGB (Verkauf)</h3><textarea id="e_agb" style="min-height:360px">${esc(s.agb)}</textarea>
   <p class="hint">Die AGB sind ein allgemeiner Muster-Entwurf für den Gebrauchtwagenhandel. Sie werden beim Erstellen in jeden Kaufvertrag kopiert. Spätere Änderungen betreffen nur neue Verträge. Vor dem Einsatz bitte von einem Rechtsanwalt oder dem Kfz-Verband prüfen lassen.</p>
   <div class="row"><button class="b" onclick="saveSettings()">Speichern</button><button class="b s" onclick="if(confirm('AGB auf Standardtext zurücksetzen?')){$('e_agb').value=AGB_DEFAULT}">AGB zurücksetzen</button></div></div>
@@ -1231,13 +1242,13 @@ function uploadLogo(f){
   r.onload=()=>{const im=new Image();im.onload=()=>{
     const sc=Math.min(1,600/im.width),c=document.createElement('canvas');c.width=im.width*sc;c.height=im.height*sc;
     c.getContext('2d').drawImage(im,0,0,c.width,c.height);
-    S.settings.logo=c.toDataURL(f.type==='image/png'?'image/png':'image/jpeg',0.9);save();render();};
+    firm(S.cur).logo=c.toDataURL(f.type==='image/png'?'image/png':'image/jpeg',0.9);save();render();};
     im.onerror=()=>alert('Bild konnte nicht gelesen werden.');im.src=r.result;};
   r.readAsDataURL(f);
 }
 function saveSettings(){
   const m={firma:'e_firma',strasse:'e_strasse',plz:'e_plz',ort:'e_ort',tel:'e_tel',email:'e_email',ustid:'e_ustid',steuernr:'e_steuernr',hrb:'e_hrb',bank:'e_bank',iban:'e_iban',bic:'e_bic',zahlungsziel:'e_ziel',mahnTage:'e_mahn',agb:'e_agb'};
-  for(const k in m)S.settings[k]=$(m[k]).value.trim();save();alert('Gespeichert.');
+  const T=firm(S.cur||'j');for(const k in m)T[k]=$(m[k]).value.trim();S.settings.mahnTage=S.settings2.mahnTage=$('e_mahn').value.trim();save();alert('Gespeichert.');
 }
 async function exportData(){
   let files=[];try{files=await DB.all();}catch(e){}
