@@ -1890,7 +1890,7 @@ async function syLogin(){
     if($('sy_pw'))$('sy_pw').value='';
     if(!r.ok){SYT.msg='Anmeldung fehlgeschlagen: '+((r.j&&(r.j.msg||r.j.error_description))||r.status);syUI();return;}
     SYT.tok=r.j.access_token;SYT.exp=Date.now()+r.j.expires_in*1000;SY.rt=r.j.refresh_token;SY.email=email;SY.on=true;syPersist();
-    SYT.msg='';await syFirst();
+    SYT.msg='';await syFirst();sfSchedule();
   }catch(e){SYT.msg='Keine Verbindung zum Online-Speicher.';}
   syUI();
 }
@@ -1898,7 +1898,7 @@ function syLogout(){
   if(SY.dirty&&!confirm('Es gibt Änderungen, die noch nicht online sind. Trotzdem abmelden?'))return;
   SY.on=false;SY.rt='';SYT.tok='';SYT.conflict=null;SYT.msg='';syPersist();syUI();
 }
-async function syNow(){await syPull();await syPush();}
+async function syNow(){await syPull();await syPush();await syFiles();}
 function syTake(){
   const c=SYT.conflict;if(!c)return;
   if(!confirm('Online-Stand übernehmen? Ihre Änderungen auf diesem Gerät werden ersetzt. Eine Sicherung bleibt auf diesem Gerät gespeichert.'))return;
@@ -1924,7 +1924,7 @@ function syCardInner(){
   const st=syState();
   const login=SY.on?`<p>Angemeldet als <b>${esc(SY.email)}</b>. Status: <b>${esc(st[1])}</b>.</p><div class="row"><button class="b" onclick="syNow()">Jetzt abgleichen</button> <button class="b s" onclick="syLogout()">Abmelden</button></div>`
   :`<div class="g"><label>E-Mail<input id="sy_email" type="email" value="${esc(SY.email)}" autocomplete="username"></label><label>Passwort<input id="sy_pw" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')syLogin()"></label></div><div class="row"><button class="b" onclick="syLogin()">Anmelden</button></div>`;
-  return `<h2>Online-Abgleich</h2><p class="hint">Gleicht Fahrzeuge, Kontakte, Belege, Kosten und Einstellungen beider Firmen zwischen Ihren Geräten ab. Fotos und Dokumente (Fahrzeugakte) bleiben vorerst auf dem jeweiligen Gerät. Ohne Internet arbeitet das Programm weiter und überträgt später.</p>${login}${SYT.msg?`<p class="hint" style="color:#b00020">${esc(SYT.msg)}</p>`:''}`;
+  return `<h2>Online-Abgleich</h2><p class="hint">Gleicht Fahrzeuge, Kontakte, Belege, Kosten und Einstellungen beider Firmen zwischen Ihren Geräten ab. Fotos und Dokumente (Fahrzeugakte) bleiben vorerst auf dem jeweiligen Gerät. Ohne Internet arbeitet das Programm weiter und überträgt später.</p>${login}${SYT.msg?`<p class="hint" style="color:#b00020">${esc(SYT.msg)}</p>`:''}${SY.on?`<p class="hint">Fahrzeugdateien: ${SYF.msg?'<span style="color:#b00020">'+esc(SYF.msg)+'</span>':(SYF.last?'zuletzt geprüft '+SYF.last+' ('+SYF.up+' hochgeladen, '+SYF.down+' geladen, '+SYF.del+' gelöscht seit dem Start)':'noch nicht geprüft')}. Ausweise und Kundenunterlagen werden nicht online gespeichert.</p>`:''}`;
 }
 function syUI(){
   const st=syState(),chip=$('sychip');
@@ -1940,10 +1940,72 @@ function syUI(){
     <div class="row"><button class="b" onclick="syTake()">Online-Stand übernehmen</button> <button class="b s" onclick="syKeep()">Meinen Stand hochladen</button> <button class="b s" onclick="syLater()">Später entscheiden</button></div></div>`;
   }else if(m)m.remove();
 }
+// ---- Stufe 2: Fahrzeugdateien abgleichen (Supabase Storage, Bucket "akten") ----
+const SF_KEY='aj_files_del';
+const SYF={busy:false,msg:'',last:'',up:0,down:0,del:0,timer:null,applying:false};
+const sfDel=()=>{try{return JSON.parse(localStorage.getItem(SF_KEY)||'[]')}catch(e){return[]}};
+const sfEligible=o=>!!(o&&o.vehId&&String(o.vehId)[0]!=='K'&&o.kind!=='Ausweis');
+DB.meta=function(){return this.open().then(db=>new Promise((res,rej)=>{const out=[];const r=db.transaction('files').objectStore('files').openCursor();r.onsuccess=()=>{const c=r.result;if(c){const v=c.value;out.push({id:v.id,vehId:v.vehId,kind:v.kind});c.continue();}else res(out);};r.onerror=()=>rej(r.error);}));};
+DB.get=function(id){return this.open().then(db=>new Promise((res,rej)=>{const r=db.transaction('files').objectStore('files').get(id);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}));};
+(()=>{const _put=DB.put.bind(DB),_del=DB.del.bind(DB);
+  DB.put=async o=>{await _put(o);try{sfSchedule();}catch(e){}};
+  DB.del=async id=>{await _del(id);if(!SYF.applying){try{const l=sfDel();if(!l.includes(id)){l.push(id);localStorage.setItem(SF_KEY,JSON.stringify(l));}sfSchedule();}catch(e){}}};
+})();
+function sfSchedule(){if(!SY.on)return;clearTimeout(SYF.timer);SYF.timer=setTimeout(syFiles,4000);}
+const sfBlobToUrl=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(b);});
+async function sfRaw(path,opt){
+  const h=Object.assign({apikey:SB.key,Authorization:'Bearer '+SYT.tok},opt.headers||{});
+  return fetch(SB.url+path,Object.assign({},opt,{headers:h}));
+}
+async function syFiles(){
+  if(!SY.on||SYF.busy||SYT.conflict)return;
+  SYF.busy=true;let up=0,down=0,del=0;
+  try{
+    if(!await syToken())return;
+    const rr=await syFetch('/rest/v1/app_files?select=id,veh_id,kind,name,type,date,size,deleted&limit=5000');
+    if(!rr.ok||!Array.isArray(rr.j))throw new Error('Dateiliste ('+rr.status+')');
+    const remote=new Map(rr.j.map(x=>[x.id,x]));
+    const meta=await DB.meta();const lmap=new Map(meta.map(x=>[x.id,x]));
+    const dels=sfDel();
+    for(const id of dels){
+      const r=remote.get(id);
+      if(r&&!r.deleted){
+        const a=await syFetch('/rest/v1/app_files?id=eq.'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({deleted:true})});
+        if(!a.ok)throw new Error('Löschen melden ('+a.status+')');
+        await sfRaw('/storage/v1/object/akten/'+encodeURIComponent(id),{method:'DELETE'});del++;
+      }
+    }
+    if(dels.length)localStorage.setItem(SF_KEY,JSON.stringify([]));
+    for(const r of remote.values()){
+      if(r.deleted&&lmap.has(r.id)){SYF.applying=true;try{await DB.del(r.id);}finally{SYF.applying=false;}lmap.delete(r.id);del++;}
+    }
+    for(const m of meta){
+      if(!lmap.has(m.id)||!sfEligible(m)||remote.has(m.id)||dels.includes(m.id))continue;
+      const o=await DB.get(m.id);if(!o||!o.data)continue;
+      const blob=await (await fetch(o.data)).blob();
+      const u=await sfRaw('/storage/v1/object/akten/'+encodeURIComponent(o.id),{method:'POST',headers:{'Content-Type':o.type||blob.type||'application/octet-stream','x-upsert':'true'},body:blob});
+      if(!u.ok)throw new Error('Hochladen '+(o.name||o.id)+' ('+u.status+')');
+      const row=await syFetch('/rest/v1/app_files',{method:'POST',headers:{Prefer:'resolution=merge-duplicates'},body:JSON.stringify({id:o.id,veh_id:o.vehId,kind:o.kind||'',name:o.name||'',type:o.type||blob.type||'',date:o.date||'',size:blob.size,deleted:false})});
+      if(!row.ok)throw new Error('Dateiliste schreiben ('+row.status+')');up++;
+    }
+    for(const r of remote.values()){
+      if(r.deleted||lmap.has(r.id)||dels.includes(r.id))continue;
+      const d=await sfRaw('/storage/v1/object/authenticated/akten/'+encodeURIComponent(r.id),{});
+      if(!d.ok)throw new Error('Laden '+(r.name||r.id)+' ('+d.status+')');
+      const data=await sfBlobToUrl(await d.blob());
+      await DB.put({id:r.id,vehId:r.veh_id,kind:r.kind,name:r.name,type:r.type,data,date:r.date});down++;
+    }
+    SYF.msg='';SYF.last=syTime();SYF.up+=up;SYF.down+=down;SYF.del+=del;
+    if(down||del){try{if(tab==='bestand'&&detailId)loadAkte(detailId);}catch(e){}}
+  }catch(e){SYF.msg='Dateien: '+(e&&e.message&&!/Failed to fetch|offline/i.test(e.message)?e.message:'offline, später erneut');}
+  SYF.busy=false;syUI();
+}
+setInterval(syFiles,90000);
+
 setInterval(syPull,60000);
 window.addEventListener('focus',()=>{syPull();});
-window.addEventListener('online',()=>{syPull().then(syPush);});
-if(SY.on)setTimeout(()=>{syPull().then(syPush);},1500);
+window.addEventListener('online',()=>{syPull().then(syPush).then(syFiles);});
+if(SY.on)setTimeout(()=>{syPull().then(syPush).then(syFiles);},1500);
 setTimeout(syUI,50);
 
 render();
