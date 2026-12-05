@@ -662,6 +662,35 @@ async function postFile(id,i){const k=pid(id,i);const r=await hausMail.file(id,i
 async function postDone(id){await hausMail.dismiss(id);postData=null;render();}
 if(window.hausMail){setTimeout(()=>{hausMail.poll().then(()=>{postData=null;postLoad();}).catch(()=>{});},4000);setTimeout(postLoad,300);}
 
+// ---------- Heute zu tun ----------
+function todoItems(){
+  const it=[],T=today(),A=(l,t,btn,act)=>it.push({l,t,btn,act});
+  mahnRows().filter(x=>x.tage>0).forEach(x=>A('r','Rechnung '+x.d.no+' ('+x.d.buyer.name+') ist seit '+x.tage+' Tagen überfällig, offen '+eur(x.offen)+'.','Belege',"go('belege')"));
+  S.leads.filter(x=>x.wv&&x.wv<=T&&!['Gewonnen','Verloren'].includes(x.status)).forEach(x=>A('g','Wiedervorlage: '+x.name+' '+(x.tel||'')+' (fällig '+dt(x.wv)+').','Anfragen',"go('leads')"));
+  S.leads.filter(x=>/^neu/i.test(x.status||'')).forEach(x=>A('g','Neue Verkaufsanfrage: '+x.name+(x.veh?' ('+x.veh+')':'')+'. Antwort innerhalb weniger Minuten erhöht die Chance deutlich.','Anfragen',"go('leads')"));
+  (S.aleads||[]).filter(x=>/^neu/i.test(x.status||'')).forEach(x=>A('g','Neue Ankaufanfrage: '+x.name+' ('+[x.marke,x.modell].filter(Boolean).join(' ')+').','Anfragen',"go('leads')"));
+  VF().filter(v=>v.status==='Reserviert'&&v.resBis&&v.resBis<T).forEach(v=>A('g','Reservierung '+vName(v)+' ist seit '+dt(v.resBis)+' abgelaufen.','Fahrzeug',`detailId='${v.id}';go('bestand')`));
+  VF().filter(aktiv).forEach(v=>{
+    const p=preisCheck(v),open=`detailId='${v.id}';go('bestand')`;
+    if(p){if(p.t==='Unter Mindestpreis')A('r',vName(v)+': Listenpreis liegt unter dem Mindestpreis.','Fahrzeug',open);else if(p.t==='Preis fehlt')A('g',vName(v)+': Listenpreis fehlt (Mindestpreis '+eur(p.mv)+').','Fahrzeug',open);else if(p.t==='Preis prüfen')A('g',vName(v)+': Standzeit '+p.tage+' Tage, Preis prüfen.','Fahrzeug',open);}
+    const m=String(v.hu||'').match(/^(\d{1,2})\/(\d{4})$/)||String(v.hu||'').match(/^(\d{4})-(\d{2})/);
+    if(m){const ym=m[2].length===4?+m[2]*12+ +m[1]-1:+m[1]*12+ +m[2]-1,nowYm=+T.slice(0,4)*12+ +T.slice(5,7)-1;
+      if(ym<nowYm)A('r',vName(v)+': HU/AU ist abgelaufen.','Fahrzeug',open);else if(ym<=nowYm+1)A('g',vName(v)+': HU/AU läuft bald ab ('+huMM(v.hu,'/')+').','Fahrzeug',open);}
+    const sf=sfPruef(sfInputVeh(v)),eg=egVeh(v)||[],lv=sfLvl({items:sf.items.concat(eg)});
+    if(lv!=='o')A(lv,vName(v)+': Steuerfall oder Eigentum nicht vollständig geprüft.','Prüfen',open);
+  });
+  DF().filter(nwRel).forEach(d=>{const n=nwItems(d),l=nwLvl(n);if(l!=='o')A(l,'Nachweis Netto-Lieferung '+d.no+' ('+d.buyer.name+') offen.','Nachweis',`nwOpen('${d.id}')`);});
+  DF().filter(d=>d.type==='rechnung'&&!d.storniert&&!d.nk).forEach(d=>{const L=d.liefer||d.date,age=daysBetween(L,T);
+    if(age>=7&&age<=45)A('g','Nachkontakt zu '+d.buyer.name+' ('+vName(d.veh)+'): Übergabe vor '+age+' Tagen. Kurz nachfragen, ob alles passt.','Erledigt',`todoNk('${d.id}')`);});
+  return it.sort((a,b)=>(a.l==='r'?0:1)-(b.l==='r'?0:1));
+}
+function todoNk(id){const d=S.docs.find(x=>x.id===id);if(d){d.nk=today();save();render();}}
+function todoCard(){
+  const l=todoItems();
+  if(!l.length)return `<div class="card"><h2>Heute zu tun</h2><div class="hint">Nichts offen. Alles im grünen Bereich.</div></div>`;
+  const r=l.filter(x=>x.l==='r').length,show=l.slice(0,12);
+  return `<div class="card"><h2>Heute zu tun (${l.length}${r?', davon '+r+' dringend':''})</h2>${show.map(x=>`<div style="margin:6px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${sfTag(x.l)}<span style="flex:1;min-width:220px">${esc(x.t)}</span><button class="b s sm" onclick="${x.act}">${esc(x.btn)}</button></div>`).join('')}${l.length>show.length?`<div class="hint">Und ${l.length-show.length} weitere. Sie stehen in den Karten darunter.</div>`:''}</div>`;
+}
 // ---------- Übersicht ----------
 function home(){
   const akt=VF().filter(aktiv);
@@ -672,7 +701,7 @@ function home(){
   const gew=rows.reduce((a,r)=>a+r.gewinn,0);
   const offenSum=DF().filter(d=>d.type==='rechnung'&&!d.storniert).reduce((a,d)=>a+Math.max(0,offen(d)),0);
   const wv=S.leads.filter(x=>x.wv&&x.wv<=today()&&!['Gewonnen','Verloren'].includes(x.status));
-  return `<div class="kpis"><div class="kpi"><b>${akt.length}</b><span>Fahrzeuge im Bestand</span></div>
+  return `${todoCard()}<div class="kpis"><div class="kpi"><b>${akt.length}</b><span>Fahrzeuge im Bestand</span></div>
   <div class="kpi"><b>${eur(sum)}</b><span>Einkaufswert Bestand</span></div>
   <div class="kpi"><b>${avg} Tage</b><span>Ø Standzeit</span></div>
   <div class="kpi"><b>${rows.length}</b><span>Verkäufe diesen Monat</span></div>
