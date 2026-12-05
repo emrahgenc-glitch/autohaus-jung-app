@@ -1882,12 +1882,12 @@ async function syFirst(){
   else{SYT.conflict={rem,first:true};SYT.hide=false;syPersist();}
 }
 async function syLogin(){
-  const email=($('sy_email')||{}).value.trim(),pw=($('sy_pw')||{}).value||'';if($('sy_keep'))SY.keep=$('sy_keep').checked;
+  const P=$('sg_email')?'sg_':'sy_';const email=($(P+'email')||{}).value.trim(),pw=($(P+'pw')||{}).value||'';if($(P+'keep'))SY.keep=$(P+'keep').checked;
   if(!email||!pw){alert('Bitte E-Mail und Passwort eingeben.');return;}
   SYT.msg='Melde an …';syUI();
   try{
     const r=await syFetch('/auth/v1/token?grant_type=password',{method:'POST',auth:false,body:JSON.stringify({email,password:pw})});
-    if($('sy_pw'))$('sy_pw').value='';
+    if($(P+'pw'))$(P+'pw').value='';
     if(!r.ok){SYT.msg='Anmeldung fehlgeschlagen: '+((r.j&&(r.j.msg||r.j.error_description))||r.status);syUI();return;}
     SYT.tok=r.j.access_token;SYT.exp=Date.now()+r.j.expires_in*1000;SY.rt=r.j.refresh_token;SY.email=email;SY.on=true;syPersist();
     SYT.msg='';await syFirst();sfSchedule();
@@ -1927,7 +1927,24 @@ function syCardInner(){
   :`<div class="g"><label>E-Mail<input id="sy_email" type="email" value="${esc(SY.email)}" autocomplete="username"></label><label>Passwort<input id="sy_pw" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')syLogin()"></label></div><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input type="checkbox" id="sy_keep" ${SY.keep?'checked':''} onchange="syKeepToggle(this.checked)" style="width:auto"> Angemeldet bleiben (Login auf diesem Gerät merken)</label><div class="row"><button class="b" onclick="syLogin()">Anmelden</button></div>`;
   return `<h2>Online-Abgleich</h2><p class="hint">Gleicht Fahrzeuge, Kontakte, Belege, Kosten und Einstellungen beider Firmen zwischen Ihren Geräten ab. Auch die Fahrzeugdateien werden abgeglichen. Ohne Internet arbeitet das Programm weiter und überträgt später.</p>${login}${SYT.msg?`<p class="hint" style="color:#b00020">${esc(SYT.msg)}</p>`:''}${SY.on?`<p class="hint">Fahrzeugdateien: ${SYF.msg?'<span style="color:#b00020">'+esc(SYF.msg)+'</span>':(SYF.last?'zuletzt geprüft '+SYF.last+' ('+SYF.up+' hochgeladen, '+SYF.down+' geladen, '+SYF.del+' gelöscht seit dem Start)':'noch nicht geprüft')}. Ausweise und Kundenunterlagen werden nicht online gespeichert.</p>`:''}`;
 }
+function syGate(){
+  let g=$('sygate');
+  if(SY.on||SYT.skip){if(g)g.remove();return;}
+  if(!g){
+    g=document.createElement('div');g.id='sygate';
+    g.style.cssText='position:fixed;inset:0;background:#f3f5f9;z-index:9000;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto';
+    g.innerHTML=`<div class="card" style="max-width:380px;width:100%;background:#fff;text-align:center"><h1 style="margin:0 0 4px;font-size:24px">Autohaus Jung</h1><p class="hint" style="margin:0 0 16px">Bitte anmelden, um Ihre Daten abzugleichen.</p>
+    <div class="g" style="text-align:left"><label>E-Mail<input id="sg_email" type="email" value="${esc(SY.email)}" autocomplete="username"></label><label>Passwort<input id="sg_pw" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')syLogin()"></label></div>
+    <label style="display:flex;align-items:center;gap:8px;margin:10px 0;text-align:left"><input type="checkbox" id="sg_keep" ${SY.keep?'checked':''} onchange="syKeepToggle(this.checked)" style="width:auto"> Angemeldet bleiben</label>
+    <p id="sg_msg" class="hint" style="color:#b00020;min-height:1em"></p>
+    <button class="b" style="width:100%" onclick="syLogin()">Anmelden</button>
+    <p style="margin:14px 0 0"><a href="#" onclick="SYT.skip=true;syUI();return false" class="hint">Ohne Anmeldung weiter (nur dieses Gerät)</a></p></div>`;
+    document.body.appendChild(g);
+  }
+  const m=$('sg_msg');if(m)m.textContent=SYT.msg||'';
+}
 function syUI(){
+  syGate();
   const st=syState(),chip=$('sychip');
   if(chip){chip.className='sy-'+st[0];chip.textContent=st[1];chip.title='Online-Abgleich';}
   const card=$('synccard');if(card)card.innerHTML=syCardInner();
