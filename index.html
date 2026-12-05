@@ -107,9 +107,9 @@ const DEFAULT_LOGO='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAaQAAAEXCAYAAA
 // ---------- Zustand ----------
 const KEY='autohandel_v1';
 let S=load();
-function G2(){return{logo:'',firma:'Gutenberg Automobile GmbH',strasse:'Friedenstraße 62a',plz:'76767',ort:'Hagenbach',tel:'0173 2764556',email:'info@autohaus-gutenberg.de',ustid:'DE333018113',steuernr:'',hrb:'Handelnd unter „Autohaus Gutenberg“ · Amtsgericht Landau in der Pfalz, HRB 32636 · Geschäftsführer: Franc Shtrepi',iban:'',bic:'',bank:'',agb:AGB_DEFAULT,zahlungsziel:'sofort bei Übergabe',mahnTage:'14'};}
+function G2(){return{logo:'',firma:'Gutenberg Automobile GmbH',strasse:'Friedenstraße 62a',plz:'76767',ort:'Hagenbach',tel:'0173 2764556',email:'info@autohaus-gutenberg.de',ustid:'DE333018113',steuernr:'',hrb:'Handelnd unter „Autohaus Gutenberg“ · Amtsgericht Landau in der Pfalz, HRB 32636 · Geschäftsführer: Franc Shtrepi',iban:'DE07 6619 0000 0096 0492 85',bic:'',bank:'VB pur (Firmengiro S)',agb:AGB_DEFAULT,zahlungsziel:'sofort bei Übergabe',mahnTage:'14'};}
 function def(){return{settings:{logo:DEFAULT_LOGO,firma:'Autohaus Jung GmbH',strasse:'Ottersheimer Straße 12',plz:'76877',ort:'Offenbach an der Queich',tel:'01521 1787197',email:'info@jung-autohaus.de',ustid:'DE345354995',steuernr:'',hrb:'Amtsgericht Landau in der Pfalz, HRB 33154 · Geschäftsführer: Emrah Genc',iban:'DE84 5485 0010 1700 2445 26',bic:'SOLADES1SUW',bank:'Sparkasse Südpfalz',agb:AGB_DEFAULT,zahlungsziel:'sofort bei Übergabe',mahnTage:'14'},settings2:G2(),cur:'j',cnt:{AN:0,KV:0,RE:0},vehicles:[],contacts:[],docs:[],leads:[],zahlungen:[],aleads:[],sigs:{}};}
-function load(){try{const r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);return Object.assign(def(),d,{settings:Object.assign(def().settings,d.settings),settings2:Object.assign(G2(),d.settings2)})}}catch(e){}return def();}
+function load(){try{const r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);return Object.assign(def(),d,{settings:Object.assign(def().settings,d.settings),settings2:(x=>{if(!x.iban){x.iban=G2().iban;x.bank=x.bank||G2().bank;}return x})(Object.assign(G2(),d.settings2))})}}catch(e){}return def();}
 const firm=f=>f==='g'?S.settings2:S.settings;
 const FSEL=()=>[['j','Autohaus Jung (Jung GmbH)'],['g','Autohaus Gutenberg (Gutenberg Automobile GmbH)']];
 function withFirm(f,fn){const o=S.settings;S.settings=firm(f||'j');try{return fn();}finally{S.settings=o;}}
@@ -1224,7 +1224,7 @@ function protokoll(id){
 }
 
 // ---------- Einstellungen ----------
-function einst(){const c=S.cur||'j';return `<div class="card"><h2>Firma wählen</h2><div class="row"><button class="b ${c==='j'?'':'s'}" onclick="S.cur='j';render()">Autohaus Jung</button><button class="b ${c==='g'?'':'s'}" onclick="S.cur='g';render()">Autohaus Gutenberg</button></div><p class="hint">Die Angaben unten gelten für die gewählte Firma. Für Gutenberg fehlen noch IBAN und Bank, Steuernummer und das Logo.</p></div>`+withFirm(c,einst0);}
+function einst(){const c=S.cur||'j';return `<div class="card"><h2>Firma wählen</h2><div class="row"><button class="b ${c==='j'?'':'s'}" onclick="S.cur='j';render()">Autohaus Jung</button><button class="b ${c==='g'?'':'s'}" onclick="S.cur='g';render()">Autohaus Gutenberg</button></div><p class="hint">Die Angaben unten gelten für die gewählte Firma. Für Gutenberg fehlen noch BIC, Steuernummer und das Logo.</p></div>`+withFirm(c,einst0);}
 function einst0(){
   const s=S.settings;
   return `<div class="card"><h2>Firmendaten</h2><div class="g">${F('e_firma','Firma',s.firma)}${F('e_strasse','Straße',s.strasse)}${F('e_plz','PLZ',s.plz)}${F('e_ort','Ort',s.ort)}${F('e_tel','Telefon',s.tel)}${F('e_email','E-Mail',s.email)}
