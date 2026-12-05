@@ -168,7 +168,7 @@ function verkaufsRows(m){
 // ---------- Dateien (IndexedDB), Fahrzeugakte ----------
 const DB={
   open(){return new Promise((res,rej)=>{const r=indexedDB.open('autohaus_jung_files',1);r.onupgradeneeded=()=>r.result.createObjectStore('files',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});},
-  async put(o){const db=await this.open();return new Promise((res,rej)=>{const t=db.transaction('files','readwrite');t.objectStore('files').put(o);t.oncomplete=()=>res();t.onerror=()=>rej(t.error);});},
+  async put(o){const db=await this.open();return new Promise((res,rej)=>{const t=db.transaction('files','readwrite');t.objectStore('files').put(o);t.oncomplete=()=>{try{ablAuto(o);}catch(_){}res();};t.onerror=()=>rej(t.error);});},
   async all(){const db=await this.open();return new Promise((res,rej)=>{const r=db.transaction('files').objectStore('files').getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});},
   async del(id){const db=await this.open();return new Promise((res,rej)=>{const t=db.transaction('files','readwrite');t.objectStore('files').delete(id);t.oncomplete=()=>res();t.onerror=()=>rej(t.error);});}
 };
@@ -202,6 +202,28 @@ async function akteAdd(vehId){
   e.value='';loadAkte(vehId);
 }
 
+// ---------- Spiegelung der Fahrzeugakte in den Ablage-Ordner (Mac/Windows-App) ----------
+function ablZiel(v,o){
+  const k=o.kind||'';const nm=(v.marke||'')+' '+String(v.modell||'').split(/\s+/).slice(0,2).join(' ');
+  if(k==='Ausweis')return null;
+  if(k==='Fahrzeugschein'||k==='Foto'||k==='Gutachten')return{cat:'fahrzeuge',sub:(nm+' '+(v.kz||'')).trim()};
+  const ad=v.ankaufDoc&&S.docs.find(d=>d.id===v.ankaufDoc),vd=v.verkaufDoc&&S.docs.find(d=>d.id===v.verkaufDoc);
+  if(k==='Kaufvertrag'&&vd)return{cat:'verkauf',sub:(vd.date||today())+' '+nm.trim()};
+  const sn=ad&&ad.seller&&ad.seller.name?' ('+String(ad.seller.name).split(/[\s,(]+/)[0]+')':'';
+  return{cat:'ankauf',sub:((ad&&ad.date)||o.date||today())+' '+nm.trim()+sn};
+}
+async function ablAuto(o){
+  if(!window.hausMail||!hausMail.ablSave||!o||!o.vehId||String(o.vehId)[0]==='K')return null;
+  const v=S.vehicles.find(x=>x.id===o.vehId);if(!v)return null;
+  const z=ablZiel(v,o);if(!z)return null;
+  return hausMail.ablSave({fid:v.efid||'j',cat:z.cat,sub:z.sub,name:o.name,data:o.data});
+}
+async function ablAll(vehId){
+  if(!window.hausMail||!hausMail.ablSave){alert('Nur in der Mac- oder Windows-App verfügbar.');return;}
+  const l=(await DB.all()).filter(x=>x.vehId===vehId);let neu=0,schon=0,skip=0,err=0;
+  for(const o of l){const r=await ablAuto(o);if(!r){skip++;continue;}if(!r.ok)err++;else if(r.dup)schon++;else neu++;}
+  alert('Ablage-Ordner: '+neu+' neu kopiert, '+schon+' waren schon vorhanden'+(skip?', '+skip+' übersprungen (z. B. Ausweise)':'')+(err?', '+err+' Fehler':'')+'.');
+}
 // ---------- Dokumentenscanner (Kamera, Ecken, Entzerren, PDF) ----------
 const SC_ARTEN=['Ausweis','Fahrzeugschein','Rechnung','Kaufvertrag','Gutachten','Foto','Vollmacht','Kontoauszug / IBAN-Nachweis','Sonstiges'];
 const scCat=a=>({'Ausweis':'kunden','Kontoauszug / IBAN-Nachweis':'kunden','Fahrzeugschein':'fahrzeuge','Gutachten':'fahrzeuge','Foto':'fahrzeuge','Rechnung':'ankauf','Kaufvertrag':'verkauf'})[a]||'sonst';
@@ -620,7 +642,7 @@ function post(){
       return `<tr><td>${f.abgelegt?'<span class="tag" style="color:var(--ok)">abgelegt</span>':`<span class="tag">${esc(f.typ)}</span>`}</td><td>${esc(f.name)}<div class="hint">${f.fin?'FIN '+esc(f.fin)+(v?' · Fahrzeug im Bestand: '+esc(vName(v)):' · noch nicht im Bestand'):''}${f.iban?' · IBAN '+esc(f.iban):''}${f.betraege&&f.betraege.length?' · '+esc(f.betraege.join(', ')):''}${f.abgelegt?' · '+esc(f.abgelegt):''}</div></td>
       <td style="white-space:nowrap">${f.abgelegt?'':`<select id="pc_${k}">${POSTCATS.map(([c,n])=>`<option value="${c}" ${c===f.cat?'selected':''}>${n}</option>`).join('')}</select> <input id="ps_${k}" placeholder="Unterordner (z. B. Kundenname)" style="width:170px"> <button class="b sm" onclick="postFile('${it.id}',${i})">Ablegen</button> `}<button class="b s sm" onclick="hausMail.open('${it.id}',${i})">Öffnen</button> <button class="b s sm" onclick="hausMail.reveal('${it.id}',${i})">Im Ordner</button>${(S.kbBuch||{})[k]?'':(f.cat==='ankauf'||/Rechnung/.test(f.typ)||v?` <button class="b sm" onclick="kbOpen='${k}';render()">Als Kosten buchen</button>`:'')}</td></tr>${(S.kbBuch||{})[k]?`<tr><td colspan="3" class="hint" style="color:var(--ok)">Als Kosten gebucht bei ${esc(S.kbBuch[k].name)}</td></tr>`:(kbOpen===k?kbPanel(it,f,i):'')}`;}).join('')}</table>
     <button class="b s sm" onclick="postDone('${it.id}')">Erledigt</button></div>`).join('')||'<p class="hint">Keine neuen Belege.</p>';
-  return `<div class="card"><h2>Posteingang</h2><div class="row"><button class="b" onclick="postPoll()">Jetzt abrufen</button></div><p class="hint">${esc(postInfo)} Der Abruf läuft alle 10 Minuten automatisch, solange die App offen ist. Anhänge (PDF, Fotos) landen zuerst im Ordner „01 Eingang“ und werden von Ihnen mit „Ablegen“ einsortiert. Ordner: ${esc(st.base)}</p></div>${acc}<h3>Neue Fahrzeuganfragen (${anf.length})</h3>${anf.map(anfrageCard).join('')||'<p class="hint">Keine neuen Anfragen.</p>'}<h3>Neue Belege (${neu.length})</h3>${rows}`;
+  return `<div class="card"><h2>Posteingang</h2><div class="row"><button class="b" onclick="postPoll()">Jetzt abrufen</button> <span class="hint">Älteres nachladen ab</span> <input type="date" id="pb_since" value="2026-09-01" style="width:150px"> <button class="b s" onclick="postBackfill()">Nachladen</button></div><p class="hint">${esc(postInfo)} Der Abruf läuft alle 10 Minuten automatisch, solange die App offen ist. Anhänge (PDF, Fotos) landen zuerst im Ordner „01 Eingang“ und werden von Ihnen mit „Ablegen“ einsortiert. Ordner: ${esc(st.base)}</p></div>${acc}<h3>Neue Fahrzeuganfragen (${anf.length})</h3>${anf.map(anfrageCard).join('')||'<p class="hint">Keine neuen Anfragen.</p>'}<h3>Neue Belege (${neu.length})</h3>${rows}`;
 }
 async function postSave(f){const u=val('pm_'+f+'_u'),p=$('pm_'+f+'_p').value;if(!u||!p){alert('Bitte E-Mail-Adresse und Passwort eintragen.');return;}
   postInfo='Verbinde …';render();const r=await hausMail.save(f,u,p);$('pm_'+f+'_p')&&($('pm_'+f+'_p').value='');
@@ -628,6 +650,7 @@ async function postSave(f){const u=val('pm_'+f+'_u'),p=$('pm_'+f+'_p').value;if(
   postInfo='Verbunden. Rufe Mails der letzten 14 Tage ab …';postData=null;render();postPoll();}
 async function postRemove(f){if(!confirm('Verbindung trennen? Bereits abgelegte Dateien bleiben erhalten.'))return;await hausMail.remove(f);postData=null;render();}
 async function postPoll(){postInfo='Rufe ab …';render();const r=await hausMail.poll();postInfo=(r.errors&&r.errors.length?'Fehler: '+r.errors.join('; ')+' · ':'')+r.added+' neue Mail(s) mit Anhang gefunden.';postData=null;render();}
+async function postBackfill(){const d=($('pb_since')||{}).value;if(!d)return;postInfo='Lade Anhänge seit '+d+' nach … (kann etwas dauern)';render();const r=await hausMail.backfill(d);postInfo=(r.errors&&r.errors.length?'Fehler: '+r.errors.join('; ')+' · ':'')+r.added+' ältere Mail(s) mit Anhang nachgeladen. Die Mails bleiben unverändert im Postfach.';postData=null;render();}
 async function postFile(id,i){const k=pid(id,i);const r=await hausMail.file(id,i,$('pc_'+k).value,$('ps_'+k).value.trim());if(!r.ok){alert('Ablegen fehlgeschlagen: '+(r.error||''));return;}postData=null;render();}
 async function postDone(id){await hausMail.dismiss(id);postData=null;render();}
 if(window.hausMail){setTimeout(()=>{hausMail.poll().then(()=>{postData=null;postLoad();}).catch(()=>{});},4000);setTimeout(postLoad,300);}
@@ -680,8 +703,22 @@ function fillContact(p,id){
 const contactPick=p=>`<label>Gespeicherten Kontakt wählen<select onchange="fillContact('${p}',this.value)"><option value="">– neu erfassen –</option>${S.contacts.map(c=>`<option value="${c.id}">${esc(c.name)}, ${esc(c.ort)}</option>`).join('')}</select></label>`;
 function kunden(){
   if(kundeHist)return kundeDetail();
-  return `<div class="card"><h2>Kontakte</h2><table><tr><th>Name</th><th>Art</th><th>Ort</th><th>Telefon</th><th></th></tr>
-  ${S.contacts.map(c=>`<tr><td>${esc(c.name)}</td><td>${c.typ==='privat'?'Privat':'Unternehmer'}</td><td>${esc(c.plz)} ${esc(c.ort)}</td><td>${esc(c.tel)}</td><td style="white-space:nowrap"><button class="b s sm" onclick="kundeHist='${c.id}';render()">Historie</button> <button class="b s sm" onclick="delContact('${c.id}')">Löschen</button></td></tr>`).join('')||'<tr><td colspan="5">Noch keine Kontakte. Sie entstehen automatisch bei Ankauf und Verkauf.</td></tr>'}</table></div>`;
+  return `<div class="card"><h2>Kontakte</h2><table><tr><th>Name</th><th>Art</th><th>Ort</th><th>Telefon</th><th>E-Mail</th><th></th></tr>
+  ${S.contacts.map(c=>`<tr><td>${esc(c.name)}</td><td>${c.typ==='privat'?'Privat':'Unternehmer'}</td><td>${esc(c.plz)} ${esc(c.ort)}</td><td>${esc(c.tel)}</td><td>${c.email?esc(c.email):'<span class="hint">fehlt</span>'}</td><td style="white-space:nowrap">${c.email?`<button class="b sm" onclick="kontaktMail('${c.id}')">E-Mail schreiben</button> `:''}<button class="b s sm" onclick="kundeHist='${c.id}';render()">${c.email?'Historie / Daten':'E-Mail eintragen'}</button> <button class="b s sm" onclick="delContact('${c.id}')">Löschen</button></td></tr>`).join('')||'<tr><td colspan="6">Noch keine Kontakte. Sie entstehen automatisch bei Ankauf und Verkauf.</td></tr>'}</table></div>`;
+}
+function kontaktMail(id){
+  const c=S.contacts.find(x=>x.id===id);if(!c||!c.email){alert('Bitte zuerst eine E-Mail-Adresse eintragen.');return;}
+  const f=(typeof firm==='function'?firm(S.cur||'j'):S.settings)||S.settings;
+  const body='Guten Tag'+(c.typ==='privat'&&c.name?' '+c.name:'')+',\n\n\n\nMit freundlichen Grüßen\n'+(f.firma||'')+'\n'+(f.tel?'Tel. '+f.tel+'\n':'')+(f.email||'');
+  const url='mailto:'+encodeURIComponent(c.email)+'?body='+encodeURIComponent(body);
+  if(window.hausMail&&hausMail.compose)hausMail.compose(url);else window.location.href=url;
+}
+function kontaktSave(id){
+  const c=S.contacts.find(x=>x.id===id);if(!c)return;
+  const em=val('ke_email').trim();
+  if(em&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){alert('Die E-Mail-Adresse sieht nicht richtig aus.');return;}
+  Object.assign(c,{name:val('ke_name').trim()||c.name,strasse:val('ke_strasse'),plz:val('ke_plz'),ort:val('ke_ort'),tel:val('ke_tel'),email:em});
+  save();render();
 }
 function delContact(id){if(confirm('Kontakt löschen? Bereits erstellte Belege bleiben unverändert.')){S.contacts=S.contacts.filter(c=>c.id!==id);save();render();}}
 
@@ -1067,8 +1104,8 @@ function vehDetail(){
   <div class="hint">Den Beleg (Rechnung, Quittung) legen Sie unten in der Fahrzeugakte mit Art „Rechnung“ ab. In die Gewinnrechnung geht der Nettobetrag ein. Gebühren ohne MwSt (Zulassungsstelle) mit 0 % erfassen.</div>
   <h3>Fahrzeugakte: Fotos und Dokumente</h3><div id="akte" style="margin-bottom:8px"></div>
   <div class="g">${SEL('ak_kind','Art',[['Foto','Foto'],['Fahrzeugschein','Fahrzeugschein / Zulassung'],['Ausweis','Ausweis (nur mit Einwilligung)'],['Rechnung','Rechnung / Zollbescheid'],['Gutachten','Gutachten / HU-Bericht'],['Dokument','Sonstiges Dokument']],'Foto')}<label>Dateien<input type="file" id="ak_file" multiple accept="image/*,application/pdf"></label></div>
-  <div class="row"><button class="b s sm" onclick="akteAdd('${v.id}')">Dateien speichern</button> <button class="b sm" onclick="akteScan('${v.id}')">Dokument scannen</button></div>
-  <div class="hint">Die Dateien liegen im Browser dieses Rechners (nicht in der Cloud) und sind in der Sicherung enthalten. Fotos werden verkleinert, PDFs bis 10 MB.</div>
+  <div class="row"><button class="b s sm" onclick="akteAdd('${v.id}')">Dateien speichern</button> <button class="b sm" onclick="akteScan('${v.id}')">Dokument scannen</button> ${window.hausMail?`<button class="b s sm" onclick="ablAll('${v.id}')">Akte in Ablage-Ordner kopieren</button>`:''}</div>
+  <div class="hint">Die Dateien liegen im Browser dieses Rechners (nicht in der Cloud) und sind in der Sicherung enthalten. In der Mac-/Windows-App wird jede neue Datei zusätzlich automatisch im passenden Ablage-Ordner abgelegt (Ausweise ausgenommen). Fotos werden verkleinert, PDFs bis 10 MB.</div>
   <h3>Kalkulation</h3><table class="k2"><tr><td>Einkaufspreis${ekLbl(v)}</td><td>${eur(ekV(v))}</td></tr><tr><td>Kosten</td><td>${eur(k)}</td></tr><tr><td>Gesamtkosten</td><td>${eur(ekV(v)+k)}</td></tr>
   ${pr?`<tr><td>Listenpreis</td><td>${eur(lp)}</td></tr><tr><td>Steuer bei Verkauf zum Listenpreis ${v.steuer==='regel'?'(19 % USt)':'(Differenzsteuer § 25a)'}</td><td>${eur(pr.steuer)}</td></tr><tr><td><b>Erwarteter Gewinn</b></td><td><b>${eur(pr.gewinn)}</b></td></tr>`:'<tr><td colspan="2" class="hint">Listenpreis eintragen, dann erscheint die erwartete Marge.</td></tr>'}</table>
   <p class="hint">Bei Differenzbesteuerung mindern nachträgliche Kosten üblicherweise nicht die Steuerbemessung (Verkaufspreis minus Einkaufspreis), sondern nur Ihren Gewinn.</p></div>`;
@@ -1284,6 +1321,9 @@ function kundeDetail(){
   return `<div class="card"><div class="row" style="margin:0 0 10px"><button class="b s sm" onclick="kundeHist=null;render()">Zurück zu den Kontakten</button></div>
   <h2>${esc(c.name)}</h2><div class="hint">${c.typ==='privat'?'Privatperson':'Unternehmer'} · ${esc(c.strasse)}, ${esc(c.plz)} ${esc(c.ort)} · ${esc(c.tel)} ${esc(c.email)}</div></div>
   <div class="kpis"><div class="kpi"><b>${kauf.length}</b><span>Käufe bei uns, ${eur(kauf.reduce((a,d)=>a+d.preis,0))}</span></div><div class="kpi"><b>${ank.length}</b><span>Ankäufe von ihm, ${eur(ank.reduce((a,d)=>a+d.preis,0))}</span></div><div class="kpi"><b>${eur(off)}</b><span>Offen</span></div><div class="kpi"><b>${ld}</b><span>Anfragen / Interessen</span></div></div>
+  <div class="card"><h3>Kontaktdaten und E-Mail</h3><div class="g">${F('ke_name','Name / Firma',c.name)}${F('ke_strasse','Straße, Nr.',c.strasse)}${F('ke_plz','PLZ',c.plz)}${F('ke_ort','Ort',c.ort)}${F('ke_tel','Telefon',c.tel)}${F('ke_email','E-Mail',c.email,'email')}</div>
+  <div class="row"><button class="b" onclick="kontaktSave('${c.id}')">Speichern</button> <button class="b s" onclick="kontaktMail('${c.id}')">E-Mail schreiben</button></div>
+  <div class="hint">„E-Mail schreiben“ öffnet einen Entwurf in Ihrem Mail-Programm. Das Programm sendet nie selbst. Anhänge (z. B. Rechnung als PDF) fügen Sie dort bei.</div></div>
   ${kundenUnterlagen(c)}
   <div class="card"><h3>Alle Belege</h3><table><tr><th>Nr.</th><th>Art</th><th>Datum</th><th>Fahrzeug</th><th></th></tr>
   ${[...l].reverse().map(d=>`<tr><td>${d.no}</td><td>${tnOf(d)}${d.storniert?' (storniert)':''}</td><td>${dt(d.date)}</td><td>${esc(vName(d.veh))}</td><td><button class="b sm" onclick="openDoc('${d.id}')">Öffnen</button></td></tr>`).join('')||'<tr><td colspan="5">Noch keine Belege.</td></tr>'}</table></div>`;
