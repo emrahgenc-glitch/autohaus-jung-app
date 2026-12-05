@@ -682,6 +682,8 @@ function todoItems(){
   DF().filter(nwRel).forEach(d=>{const n=nwItems(d),l=nwLvl(n);if(l!=='o')A(l,'Nachweis Netto-Lieferung '+d.no+' ('+d.buyer.name+') offen.','Nachweis',`nwOpen('${d.id}')`);});
   DF().filter(d=>d.type==='rechnung'&&!d.storniert&&!d.nk).forEach(d=>{const L=d.liefer||d.date,age=daysBetween(L,T);
     if(age>=7&&age<=45)A('g','Nachkontakt zu '+d.buyer.name+' ('+vName(d.veh)+'): Übergabe vor '+age+' Tagen. Kurz nachfragen, ob alles passt.','Erledigt',`todoNk('${d.id}')`);});
+  DF().filter(d=>d.type==='kaufvertrag'&&!d.ueg&&d.liefer&&d.liefer<=T&&S.docs.some(x=>x.type==='rechnung'&&x.kvNo===d.no&&!x.storniert)&&S.vehicles.some(v=>v.id===d.veh.id&&v.status==='Verkauft')).forEach(d=>A('g','Übergabeprotokoll zu '+d.no+' ('+d.buyer.name+', '+vName(d.veh)+') ist noch nicht erfasst.','Erfassen',`ugOpen('${d.id}')`));
+  DF().filter(d=>d.type==='probefahrt'&&!d.rueck&&d.bis&&d.bis.slice(0,10)<T).forEach(d=>A('g','Probefahrt '+d.no+' ('+d.buyer.name+', '+vName(d.veh)+'): Rückgabe nicht erfasst.','Erfassen',`prOpen('${d.id}')`));
   return it.sort((a,b)=>(a.l==='r'?0:1)-(b.l==='r'?0:1));
 }
 function todoNk(id){const d=S.docs.find(x=>x.id===id);if(d){d.nk=today();save();render();}}
@@ -1391,6 +1393,55 @@ function nwHomeCard(){
   if(!l.length)return '';
   return `<div class="card"><h2>Nachweise Netto-Lieferung (${l.length})</h2>${l.map(x=>{const n=x.it.filter(y=>y.l!=='o');return `<div style="margin:6px 0">${sfTag(x.l)} <b>${esc(x.d.no)}</b> · ${esc(vName(x.d.veh))} · ${esc(x.d.buyer.name)}<div class="hint" style="margin:2px 0 0">${esc(n[0].t)}${n.length>1?' (+'+(n.length-1)+' weitere)':''}</div><button class="b s sm" onclick="nwOpen('${x.d.id}')">Nachweis erfassen</button></div>`;}).join('')}</div>`;
 }
+// ---------- Übergabe- und Probefahrt-Protokoll ----------
+const UG_ITEMS=['Zulassungsbescheinigung Teil I','Zulassungsbescheinigung Teil II','Serviceheft / Wartungsnachweise','HU/AU-Bericht','Bedienungsanleitung','Ersatzrad / Reifenreparaturset','Warndreieck, Verbandkasten, Warnweste','zweiter Radsatz'];
+function mdl(id,html){let m=$(id);if(!m){m=document.createElement('div');m.id=id;m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px';document.body.appendChild(m);}m.style.display='flex';m.innerHTML='<div class="card" style="max-width:720px;width:100%;margin:0;max-height:92vh;overflow:auto">'+html+'</div>';}
+function ugPruef(d,ck){
+  const it=[],R=t=>it.push({l:'r',t}),G=t=>it.push({l:'g',t}),O=t=>it.push({l:'o',t});
+  const re=S.docs.find(x=>x.type==='rechnung'&&x.kvNo===d.no&&!x.storniert);
+  if(!re)G('Zu diesem Kaufvertrag gibt es keine aktive Rechnung.');
+  else{const o=offen(re);
+    if(o>0.005){R('Rechnung '+re.no+' ist noch mit '+eur(o)+' offen. Übergabe nur gegen vollständige Zahlung. Teil II erst nach Zahlungseingang aushändigen.');if(ck&&ck.items&&ck.items[1])R('Teil II soll übergeben werden, obwohl die Rechnung noch offen ist.');}
+    else O('Rechnung '+re.no+' ist bezahlt.');}
+  if(/^Finanz/i.test(d.zahl||''))G('Finanzierung: Auszahlungszusage der Bank vor der Übergabe prüfen.');
+  if(d.steuer==='igl'||d.steuer==='ausfuhr')G('Netto-Lieferung: Abholer oder Spedition, Kennzeichen und Nachweis (Gelangensbestätigung bzw. Ausfuhrnachweis) vorbereiten. Eine CMR allein genügt nicht.');
+  if(ck&&!ck.ausw)G('Ausweis des Käufers noch nicht als geprüft bestätigt (Name wie im Vertrag).');
+  return it;
+}
+function ugOpen(id){
+  const d=S.docs.find(x=>x.id===id);if(!d)return;const u=d.ueg||{};
+  mdl('ugm',`<h2>Übergabe ${esc(d.no)}</h2><div class="hint">${esc(vName(d.veh))} · ${esc(d.buyer.name)} · ${/^\d{4}-\d\d-\d\d$/.test(d.liefer||'')?'vereinbart am '+dt(d.liefer):'Liefertermin: '+esc(d.liefer||'offen')}</div>
+  <div id="ug_pr">${egHtml(ugPruef(d,{items:u.items||[],ausw:u.ausw})).replace('Eigentums-Prüfung','Vor der Übergabe')}</div>
+  <div class="g">${F('ug_datum','Übergabe am',u.datum||(/^\d{4}-\d\d-\d\d$/.test(d.liefer||'')?d.liefer:today()),'date')}${F('ug_km','Kilometerstand bei Übergabe',u.km||'','number')}${F('ug_tank','Tankstand / Ladestand',u.tank||'')}${F('ug_keys','Anzahl Schlüssel',u.keys||'')}</div>
+  <label style="margin-top:8px">Sichtbare Schäden / Mängel bei Übergabe<textarea id="ug_sch">${esc(u.schaeden||'')}</textarea></label>
+  <h4 style="margin:10px 0 4px">Übergebene Unterlagen und Ausstattung</h4>${UG_ITEMS.map((x,i)=>CB('ug_i'+i,esc(x),!!(u.items&&u.items[i]))).join('')}
+  ${CB('ug_ausw','Ausweis des Käufers geprüft (Name wie im Kaufvertrag)',!!u.ausw)}
+  <div class="row"><button class="b" onclick="ugSave('${id}',false)">Speichern</button><button class="b s" onclick="ugSave('${id}',true)">Speichern und Protokoll öffnen</button><button class="b s" onclick="ugSkip('${id}')">Ohne Protokoll erledigt</button><button class="b s" onclick="$('ugm').style.display='none'">Schließen</button></div>`);
+  $('ugm').addEventListener('change',()=>ugLive(id));
+}
+function ugRead(){return{datum:val('ug_datum'),km:val('ug_km'),tank:val('ug_tank'),keys:val('ug_keys'),schaeden:$('ug_sch').value.trim(),items:UG_ITEMS.map((x,i)=>!!$('ug_i'+i).checked),ausw:!!$('ug_ausw').checked};}
+function ugLive(id){const d=S.docs.find(x=>x.id===id);if(!d||!$('ug_pr'))return;const u=ugRead();$('ug_pr').innerHTML=egHtml(ugPruef(d,u)).replace('Eigentums-Prüfung','Vor der Übergabe');}
+function ugSave(id,open){
+  const d=S.docs.find(x=>x.id===id);if(!d)return;const u=ugRead();
+  const bad=ugPruef(d,u).filter(x=>x.l==='r');
+  if(bad.length&&!confirm('Vor der Übergabe:\n\n'+bad.map(x=>'• '+x.t).join('\n')+'\n\nTrotzdem speichern?'))return;
+  d.ueg={...u,gespeichert:today()};save();$('ugm').style.display='none';render();if(open)protokoll(id);
+}
+function ugSkip(id){const d=S.docs.find(x=>x.id===id);if(!d)return;if(!confirm('Ohne Übergabeprotokoll als erledigt markieren?'))return;d.ueg={skip:true,gespeichert:today()};save();$('ugm').style.display='none';render();}
+function prOpen(id){
+  const d=S.docs.find(x=>x.id===id);if(!d)return;const r=d.rueck||{};
+  mdl('prm',`<h2>Probefahrt ${esc(d.no)}: Rückgabe</h2><div class="hint">${esc(vName(d.veh))} · ${esc(d.buyer.name)} · Rückgabe bis ${dtm(d.bis)} · Kilometer vorher ${esc(d.kmv||'?')}</div>
+  <div class="g">${F('pr_zeit','Zurückgegeben am',r.zeit||new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16),'datetime-local')}${F('pr_km','Kilometerstand nachher',r.km||'','number')}</div>
+  <label style="margin-top:8px">Schäden / Auffälligkeiten bei Rückgabe<textarea id="pr_sch">${esc(r.schaeden||'')}</textarea></label>
+  ${CB('pr_ok','Fahrzeug unbeschädigt und vollständig zurückgegeben',!!r.ok)}
+  <div class="row"><button class="b" onclick="prSave('${id}')">Speichern</button><button class="b s" onclick="$('prm').style.display='none'">Schließen</button></div>`);
+}
+function prSave(id){
+  const d=S.docs.find(x=>x.id===id);if(!d)return;const km=parseFloat(val('pr_km')),kv=parseFloat(d.kmv);
+  if(km>0&&kv>0&&km<kv){alert('Der Kilometerstand nachher ist kleiner als vorher.');return;}
+  d.rueck={zeit:val('pr_zeit'),km:val('pr_km'),schaeden:$('pr_sch').value.trim(),ok:!!$('pr_ok').checked};
+  save();$('prm').style.display='none';render();openDoc(id);
+}
 // ---------- Steuerfall-Prüfung ----------
 const SF_VST=[['offen','Noch nicht geklärt'],['diff','Verkäufer hat differenzbesteuert (§ 25a), Hinweis auf Rechnung/Erklärung'],['klein','Kleinunternehmer (§ 19 UStG), keine USt'],['befreit','Steuerfreie Lieferung ohne Vorsteuerabzug']];
 function sfFall(i){
@@ -1629,8 +1680,9 @@ function probefahrt(vid){
   const c=readContact('p_');
   if(!c.name||!val('pf_fs')){alert('Bitte Name und Führerschein-Nummer eintragen.');return;}
   if(!val('pf_von')||!val('pf_bis')){alert('Bitte Beginn und Rückgabe eintragen.');return;}
+  if(!confirm('Führerschein und Ausweis im Original gesehen und die Daten verglichen?'))return;
   storeContact(c);
-  const d={id:uid(),type:'probefahrt',fid:v.efid||'j',no:nextNo('PF',v.efid||'j'),date:today(),buyer:c,veh:{...v},fs:{nr:val('pf_fs'),klasse:val('pf_klasse'),dat:val('pf_fsdat'),beh:val('pf_fsbeh'),geb:val('pf_geb')},von:val('pf_von'),bis:val('pf_bis'),kmv:val('pf_kmv'),sb:parseFloat(val('pf_sb'))||0,kz:val('pf_kz')};
+  const d={id:uid(),fsOk:true,type:'probefahrt',fid:v.efid||'j',no:nextNo('PF',v.efid||'j'),date:today(),buyer:c,veh:{...v},fs:{nr:val('pf_fs'),klasse:val('pf_klasse'),dat:val('pf_fsdat'),beh:val('pf_fsbeh'),geb:val('pf_geb')},von:val('pf_von'),bis:val('pf_bis'),kmv:val('pf_kmv'),sb:parseFloat(val('pf_sb'))||0,kz:val('pf_kz')};
   S.docs.push(d);save();render();openDoc(d.id);
 }
 const dtm=s=>s?dt(s.slice(0,10))+' '+s.slice(11,16)+' Uhr':'';
@@ -1648,10 +1700,10 @@ function docRes(d){
 }
 function docProbe(d){
   return `<div class="page">${sellerHead()}<h1>Probefahrtvertrag</h1><div class="small">Nr. ${d.no} · Datum ${dt(d.date)}</div>
-  <h4>Fahrer</h4><p>${addr(d.buyer)}<br>Telefon ${esc(d.buyer.tel)} ${d.fs.geb?'· geboren am '+dt(d.fs.geb):''}</p>
+  <h4>Fahrer</h4><p>${addr(d.buyer)}<br>Telefon ${esc(d.buyer.tel)} ${d.fs.geb?'· geboren am '+dt(d.fs.geb):''}${d.fsOk?'<br>Führerschein und Ausweis wurden im Original vorgelegt und geprüft.':''}</p>
   <table class="k"><tr><td>Führerschein</td><td>Nr. ${esc(d.fs.nr)}, Klasse ${esc(d.fs.klasse)}${d.fs.dat?', ausgestellt am '+dt(d.fs.dat):''}${d.fs.beh?' von '+esc(d.fs.beh):''}</td></tr></table>
   <h4>Fahrzeug</h4>${vehTable(d.veh)}
-  <table class="k"><tr><td>Kennzeichen</td><td>${esc(d.kz)}</td></tr><tr><td>Beginn</td><td>${dtm(d.von)}</td></tr><tr><td>Rückgabe bis</td><td>${dtm(d.bis)}</td></tr><tr><td>Kilometerstand vorher</td><td>${esc(d.kmv)} km</td></tr><tr><td>Kilometerstand nachher</td><td>&nbsp;</td></tr><tr><td>Vorhandene Schäden bei Übergabe</td><td>&nbsp;<br>&nbsp;</td></tr></table>
+  <table class="k"><tr><td>Kennzeichen</td><td>${esc(d.kz)}</td></tr><tr><td>Beginn</td><td>${dtm(d.von)}</td></tr><tr><td>Rückgabe bis</td><td>${dtm(d.bis)}</td></tr><tr><td>Kilometerstand vorher</td><td>${esc(d.kmv)} km</td></tr><tr><td>Kilometerstand nachher</td><td>${d.rueck&&d.rueck.km?esc(d.rueck.km)+' km'+(+d.kmv>0?' (gefahren: '+(d.rueck.km-d.kmv)+' km)':''):'&nbsp;'}</td></tr>${d.rueck?`<tr><td>Zurückgegeben am</td><td>${dtm(d.rueck.zeit)}</td></tr><tr><td>Schäden bei Rückgabe</td><td>${d.rueck.schaeden?esc(d.rueck.schaeden):(d.rueck.ok?'keine, unbeschädigt und vollständig zurückgegeben':'&nbsp;')}</td></tr>`:''}<tr><td>Vorhandene Schäden bei Übergabe</td><td>&nbsp;<br>&nbsp;</td></tr></table>
   <h4>Bedingungen</h4><p class="small">1. Der Fahrer besitzt eine gültige Fahrerlaubnis für das Fahrzeug und hat sie vorgelegt. Das Fahrzeug darf nur vom Fahrer geführt und nicht an Dritte überlassen werden. Nicht unter Einfluss von Alkohol, Drogen oder Medikamenten fahren.<br>
   2. Das Fahrzeug ist haftpflichtversichert. Für Schäden am Fahrzeug haftet der Fahrer bei Vorsatz und grober Fahrlässigkeit in vollem Umfang, soweit der Versicherer nicht eintritt, bei leichter Fahrlässigkeit bis zur Selbstbeteiligung von ${eur(d.sb)}. Das Fahrzeug darf nur im Inland (Deutschland) und nur zur Probe bewegt werden.<br>
   3. Bußgelder, Verwarnungen und Gebühren während der Fahrt trägt der Fahrer. Unfälle sind unverzüglich dem Autohaus und der Polizei zu melden, Unfallstelle nicht verlassen.<br>
@@ -1971,9 +2023,10 @@ function belegRows(){
         btn=` <button class="b s sm" onclick="zahlungBuchen('${d.id}')">Zahlung</button> <button class="b s sm" onclick="stornieren('${d.id}')">Stornieren</button>${nwBtn(d)}`;}
     }
     if(d.type==='ankauf')btn=d.storniert?` <span class="tag">storniert (${d.storniert})</span>`:` <button class="b s sm" onclick="stornoAnkauf('${d.id}')">Stornieren</button>`;
+    if(d.type==='probefahrt')btn=` <button class="b s sm" onclick="prOpen('${d.id}')">Rückgabe erfassen</button>${d.rueck?' <span class="tag" style="color:var(--ok)">zurück</span>':''}`;
     if(d.type==='reservierung')btn=d.aufgehoben?` <span class="tag">${d.aufgehoben==='verkauft'?'in Verkauf umgesetzt':'aufgehoben'}</span>`:'';
     if(d.type==='angebot'){const av=S.vehicles.find(x=>x.id===d.veh.id);btn=av&&aktiv(av)?` <button class="b s sm" onclick="angebotUebernehmen('${d.id}')">In Verkauf übernehmen</button>`:'';}
-    if(d.type==='kaufvertrag')btn=` <button class="b s sm" onclick="protokoll('${d.id}')">Übergabeprotokoll</button> <button class="b s sm" onclick="zulassung('${d.id}')">Zulassung</button> <button class="b s sm" onclick="garFor='${d.id}';render()">Garantie</button> <button class="b s sm" onclick="kvEdit='${d.id}';render()">Bearbeiten</button>`;
+    if(d.type==='kaufvertrag')btn=` <button class="b s sm" onclick="ugOpen('${d.id}')">Übergabeprotokoll</button>${d.ueg&&!d.ueg.skip?' <span class="tag" style="color:var(--ok)">übergeben '+dt(d.ueg.datum||d.ueg.gespeichert)+'</span>':''} <button class="b s sm" onclick="zulassung('${d.id}')">Zulassung</button> <button class="b s sm" onclick="garFor='${d.id}';render()">Garantie</button> <button class="b s sm" onclick="kvEdit='${d.id}';render()">Bearbeiten</button>`;
     return `<tr><td>${d.no}${d.fid==='g'?' <span class="tag">Gutenberg</span>':''}</td><td>${tnOf(d)}</td><td>${dt(d.date)}</td><td>${esc((d.seller||d.buyer).name)}</td><td>${esc(vName(d.veh))}</td><td>${z}</td><td style="white-space:nowrap"><button class="b sm" onclick="openDoc('${d.id}')">Öffnen</button>${btn}</td></tr>`;
   }).join('')||'<tr><td colspan="7">Keine Belege.</td></tr>';
 }
@@ -2254,11 +2307,12 @@ function exportCSV(){
 // ---------- Übergabeprotokoll ----------
 function protokoll(id){
   const d=S.docs.find(x=>x.id===id);if(!d)return;
-  showDoc('UP'+id,()=>`<div class="page">${sellerHead()}<h1>Übergabeprotokoll</h1><div class="small">zu Kaufvertrag ${d.no} · vereinbarte Übergabe am ${dt(d.liefer)}</div>
+  const u=d.ueg&&!d.ueg.skip?d.ueg:{},bx=i=>u.items&&u.items[i]?'&#9746;':'&#9744;';
+  showDoc('UP'+id,()=>`<div class="page">${sellerHead()}<h1>Übergabeprotokoll</h1><div class="small">zu Kaufvertrag ${d.no} · ${u.datum?'Übergabe am '+dt(u.datum):'vereinbarte Übergabe am '+dt(d.liefer)}</div>
   <h4>Fahrzeug</h4>${vehTable(d.veh)}<h4>Käufer</h4><p>${addr(d.buyer)}</p>
-  <h4>Zustand bei Übergabe</h4><table class="k"><tr><td>Kilometerstand bei Übergabe</td><td>&nbsp;</td></tr><tr><td>Tankstand / Ladestand</td><td>&nbsp;</td></tr><tr><td>Sichtbare Schäden / Mängel</td><td>&nbsp;<br>&nbsp;</td></tr></table>
+  <h4>Zustand bei Übergabe</h4><table class="k"><tr><td>Kilometerstand bei Übergabe</td><td>${u.km?esc(u.km)+' km':'&nbsp;'}</td></tr><tr><td>Tankstand / Ladestand</td><td>${u.tank?esc(u.tank):'&nbsp;'}</td></tr><tr><td>Sichtbare Schäden / Mängel</td><td>${u.schaeden?esc(u.schaeden).replace(/\n/g,'<br>'):'&nbsp;<br>&nbsp;'}</td></tr></table>
   <h4>Übergebene Unterlagen und Ausstattung</h4>
-  <p>&#9744; Zulassungsbescheinigung Teil I &nbsp;&nbsp; &#9744; Zulassungsbescheinigung Teil II &nbsp;&nbsp; &#9744; Schlüssel (Anzahl: ____)<br>&#9744; Serviceheft / Wartungsnachweise &nbsp;&nbsp; &#9744; HU/AU-Bericht &nbsp;&nbsp; &#9744; Bedienungsanleitung<br>&#9744; Ersatzrad / Reifenreparaturset &nbsp;&nbsp; &#9744; Warndreieck, Verbandkasten, Warnweste &nbsp;&nbsp; &#9744; zweiter Radsatz</p>
+  <p>${bx(0)} Zulassungsbescheinigung Teil I &nbsp;&nbsp; ${bx(1)} Zulassungsbescheinigung Teil II &nbsp;&nbsp; &#9744; Schlüssel (Anzahl: ${u.keys?esc(u.keys):'____'})<br>${bx(2)} Serviceheft / Wartungsnachweise &nbsp;&nbsp; ${bx(3)} HU/AU-Bericht &nbsp;&nbsp; ${bx(4)} Bedienungsanleitung<br>${bx(5)} Ersatzrad / Reifenreparaturset &nbsp;&nbsp; ${bx(6)} Warndreieck, Verbandkasten, Warnweste &nbsp;&nbsp; ${bx(7)} zweiter Radsatz</p>
   <p>Vereinbarter Übergabeumfang: ${esc(d.zub)}</p>
   <p class="small">Mit der Unterschrift bestätigt der Käufer die Übernahme des Fahrzeugs im beschriebenen Zustand und den Erhalt der genannten Unterlagen.</p>
   <div class="sign"><div>Ort, Datum, Unterschrift Käufer</div><div>Unterschrift ${esc(S.settings.firma)}</div></div></div>`);
