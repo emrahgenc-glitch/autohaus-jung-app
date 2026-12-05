@@ -226,14 +226,46 @@ function sigDel(i){delete S.sigs[curDoc+'#'+i];save();$('docs').innerHTML=curHtm
 // ---------- Navigation ----------
 const TABS=[['home','Übersicht'],['ankauf','Ankauf'],['verkauf','Verkauf'],['bestand','Bestand'],['leads','Anfragen'],['kunden','Kontakte'],['belege','Belege'],['auswertung','Auswertung'],['einst','Einstellungen']];
 let tab='home';
+function tabsNow(){const t=TABS.slice();if(window.hausMail){const n=postData?postData.li.filter(x=>x.status==='neu').length:0;t.splice(t.length-1,0,['post','Posteingang'+(n?' ('+n+')':'')]);}return t;}
 function go(t){tab=t;kundeHist=null;garFor=null;render();}
 function render(){
-  $('nav').innerHTML=TABS.map(([k,n])=>`<button class="${k===tab?'on':''}" onclick="go('${k}')">${n}</button>`).join('');
-  $('main').innerHTML=({home,ankauf,verkauf,bestand,leads,kunden,belege,auswertung,einst})[tab]();
+  $('nav').innerHTML=tabsNow().map(([k,n])=>`<button class="${k===tab?'on':''}" onclick="go('${k}')">${n}</button>`).join('');
+  $('main').innerHTML=({home,ankauf,verkauf,bestand,leads,kunden,belege,auswertung,post,einst})[tab]();
   if(tab==='ankauf'){ankaufUpd();ankaufPre();kalkInit();}if(tab==='verkauf'){vehChanged();verkaufPre();}if(tab==='bestand'&&detailId)loadAkte(detailId);
 }
 const F=(id,l,v='',t='text',x='')=>`<label>${l}<input id="${id}" type="${t}" value="${esc(v)}" ${x}></label>`;
 const SEL=(id,l,o,v='',x='')=>`<label>${l}<select id="${id}" ${x}>${o.map(([a,b])=>`<option value="${esc(a)}" ${a===v?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`;
+
+
+// ---------- Posteingang (nur Mac-/Windows-App) ----------
+let postData=null,postInfo='';
+const POSTCATS=[['ankauf','02 Ankauf'],['verkauf','03 Verkauf'],['kunden','04 Kunden (Ausweis, Bank)'],['fahrzeuge','05 Fahrzeuge'],['sonst','06 Sonstiges']];
+function postLoad(){if(!window.hausMail)return;Promise.all([hausMail.status(),hausMail.list()]).then(([st,li])=>{postData={st,li};render();}).catch(e=>{postInfo='Fehler: '+e;});}
+const pid=(id,i)=>(id+'_'+i).replace(/[^a-zA-Z0-9_]/g,'_');
+function post(){
+  if(!window.hausMail)return '<div class="card"><h2>Posteingang</h2><p class="hint">Der Posteingang ist nur in der Mac- oder Windows-App verfügbar.</p></div>';
+  if(!postData){postLoad();return '<div class="card"><p class="hint">Lade …</p></div>';}
+  const {st,li}=postData;
+  const acc=['j','g'].map(f=>{const a=st.accounts[f];const nm=f==='g'?'Gutenberg':'Jung';const dm=f==='g'?'info@autohaus-gutenberg.de':'info@jung-autohaus.de';
+    return `<div class="card"><h3>${nm}</h3>${a?`<p>Verbunden: <b>${esc(a.user)}</b>${a.lastOk?' · letzter Abruf '+new Date(a.lastOk).toLocaleString('de-DE'):' · noch kein Abruf'}</p>${a.lastErr?`<p class="hint" style="color:var(--wa)">Fehler: ${esc(a.lastErr)}</p>`:''}<button class="b s sm" onclick="postRemove('${f}')">Trennen</button>`:
+    `<div class="g">${F('pm_'+f+'_u','E-Mail-Adresse',dm)}${F('pm_'+f+'_p','Passwort des Postfachs (Strato)','','password','autocomplete="off"')}</div><button class="b" onclick="postSave('${f}')">Verbinden</button><p class="hint">Das Programm liest nur. Es löscht, verschiebt und sendet nichts. Das Passwort wird verschlüsselt im Schlüsselbund dieses Macs gespeichert.</p>`}</div>`;}).join('');
+  const neu=li.filter(x=>x.status==='neu');
+  const rows=neu.map(it=>`<div class="card"><b>${it.fid==='g'?'Gutenberg':'Jung'}</b> · ${dt(it.date)} · ${esc(it.from)}<br><span class="hint">${esc(it.subject)}</span>
+    <table style="margin-top:6px">${it.files.map((f,i)=>{const k=pid(it.id,i);const v=f.fin?S.vehicles.find(x=>(x.fin||'').toUpperCase()===f.fin):null;
+      return `<tr><td>${f.abgelegt?'<span class="tag" style="color:var(--ok)">abgelegt</span>':`<span class="tag">${esc(f.typ)}</span>`}</td><td>${esc(f.name)}<div class="hint">${f.fin?'FIN '+esc(f.fin)+(v?' · Fahrzeug im Bestand: '+esc(vName(v)):' · noch nicht im Bestand'):''}${f.iban?' · IBAN '+esc(f.iban):''}${f.betraege&&f.betraege.length?' · '+esc(f.betraege.join(', ')):''}${f.abgelegt?' · '+esc(f.abgelegt):''}</div></td>
+      <td style="white-space:nowrap">${f.abgelegt?'':`<select id="pc_${k}">${POSTCATS.map(([c,n])=>`<option value="${c}" ${c===f.cat?'selected':''}>${n}</option>`).join('')}</select> <input id="ps_${k}" placeholder="Unterordner (z. B. Kundenname)" style="width:170px"> <button class="b sm" onclick="postFile('${it.id}',${i})">Ablegen</button> `}<button class="b s sm" onclick="hausMail.open('${it.id}',${i})">Öffnen</button> <button class="b s sm" onclick="hausMail.reveal('${it.id}',${i})">Im Ordner</button></td></tr>`;}).join('')}</table>
+    <button class="b s sm" onclick="postDone('${it.id}')">Erledigt</button></div>`).join('')||'<p class="hint">Keine neuen Belege.</p>';
+  return `<div class="card"><h2>Posteingang</h2><div class="row"><button class="b" onclick="postPoll()">Jetzt abrufen</button></div><p class="hint">${esc(postInfo)} Der Abruf läuft alle 10 Minuten automatisch, solange die App offen ist. Anhänge (PDF, Fotos) landen zuerst im Ordner „01 Eingang“ und werden von Ihnen mit „Ablegen“ einsortiert. Ordner: ${esc(st.base)}</p></div>${acc}<h3>Neue Belege (${neu.length})</h3>${rows}`;
+}
+async function postSave(f){const u=val('pm_'+f+'_u'),p=$('pm_'+f+'_p').value;if(!u||!p){alert('Bitte E-Mail-Adresse und Passwort eintragen.');return;}
+  postInfo='Verbinde …';render();const r=await hausMail.save(f,u,p);$('pm_'+f+'_p')&&($('pm_'+f+'_p').value='');
+  if(!r.ok){postInfo='';alert('Verbindung fehlgeschlagen: '+r.error);postData=null;render();return;}
+  postInfo='Verbunden. Rufe Mails der letzten 14 Tage ab …';postData=null;render();postPoll();}
+async function postRemove(f){if(!confirm('Verbindung trennen? Bereits abgelegte Dateien bleiben erhalten.'))return;await hausMail.remove(f);postData=null;render();}
+async function postPoll(){postInfo='Rufe ab …';render();const r=await hausMail.poll();postInfo=(r.errors&&r.errors.length?'Fehler: '+r.errors.join('; ')+' · ':'')+r.added+' neue Mail(s) mit Anhang gefunden.';postData=null;render();}
+async function postFile(id,i){const k=pid(id,i);const r=await hausMail.file(id,i,$('pc_'+k).value,$('ps_'+k).value.trim());if(!r.ok){alert('Ablegen fehlgeschlagen: '+(r.error||''));return;}postData=null;render();}
+async function postDone(id){await hausMail.dismiss(id);postData=null;render();}
+if(window.hausMail){setTimeout(()=>{hausMail.poll().then(()=>{postData=null;postLoad();}).catch(()=>{});},4000);setTimeout(postLoad,300);}
 
 // ---------- Übersicht ----------
 function home(){
