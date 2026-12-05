@@ -824,7 +824,7 @@ function schnellCard(){
   aScans=[];
   return `<div class="card" style="border:2px solid #1f4fa3"><h2 style="margin-top:0">Schnellerfassung</h2>
   <p class="hint">Zuerst Ausweis und Fahrzeugschein scannen. Die erkannten Daten werden unten ins Formular übernommen (orange markiert). Bitte alles mit dem Original vergleichen.</p>
-  <div class="row"><button class="b" onclick="aScanStart('Ausweis')">1. Ausweis scannen</button> <button class="b" onclick="aScanStart('Fahrzeugschein')">2. Fahrzeugschein scannen</button></div>
+  <div class="row"><button class="b" onclick="aScanStart('Ausweis')">1. Ausweis scannen</button> <button class="b" onclick="aScanStart('Fahrzeugschein')">2. Fahrzeugschein scannen</button> <button class="b s" onclick="kalkSuche()">3. Vergleichspreise suchen</button></div>
   <div id="a_scst" class="hint" style="margin-top:8px"></div></div>`;
 }
 function aScanStatus(msg){const e=$('a_scst');if(e)e.innerHTML=(msg?esc(msg)+'<br>':'')+(aScans.length?'Gescannt: <b>'+aScans.map(s=>esc(s.art)+' ('+s.pages.length+' Seite'+(s.pages.length>1?'n':'')+')').join(', ')+'</b>. Wird beim Erstellen des Belegs abgelegt (Ausweis nur auf diesem Gerät).':'');}
@@ -926,7 +926,7 @@ function ankauf(){
   <div class="m_rech" style="display:none"><h3>Rechnung des Lieferanten</h3><div class="g">${F('a_rnr','Rechnungsnummer des Lieferanten')}${F('a_rdat','Rechnungsdatum','','date')}
   <span class="m_einf" style="display:none">${F('a_zoll','Zoll und Einfuhrabgaben netto EUR','0','number','step="0.01"')}</span><span class="m_einf" style="display:none">${F('a_eust','Einfuhrumsatzsteuer laut Zollbescheid EUR (leer = 19 % berechnen)','','number','step="0.01"')}</span></div></div>
   <h3>Preis und Zahlung</h3><div class="g">${F('a_preis','Preis (Betrag, den der Verkäufer erhält)','','number','step="0.01"')}
-  ${SEL('a_steuer','Steuer beim Einkauf',[['keine','Keine USt ausgewiesen (Privat / Differenzbesteuerung)'],['regel','Regelbesteuert: 19 % USt im Preis enthalten']],'keine')}
+  ${SEL('a_steuer','Steuer beim Einkauf',[['keine','Keine USt ausgewiesen (Privat / Differenzbesteuerung)'],['regel','Regelbesteuert: 19 % USt im Preis enthalten']],'keine','onchange="kalkAuto()"')}
   ${SEL('a_zahl','Zahlungsart',[['Barzahlung bei Übergabe','Barzahlung'],['Überweisung','Überweisung'],['Verrechnung mit Kauf','Verrechnung mit Kauf']],'Überweisung')}
   ${F('a_iban','IBAN des Verkäufers (bei Überweisung)')}${F('a_unt','Übernommene Unterlagen / Schlüssel','Zulassungsbescheinigung Teil I und II, Schlüssel, Wartungsnachweise')}${F('a_datum','Datum',today(),'date')}</div>
   <label style="margin-top:10px">Fotos und Dokumente zum Fahrzeug (optional, werden in der Fahrzeugakte gespeichert)<input type="file" id="a_files" multiple accept="image/*,application/pdf"></label>
@@ -946,6 +946,7 @@ function ankaufUpd(){
   st.innerHTML=o.map(([a,b])=>`<option value="${a}">${b}</option>`).join('');if(o.some(x=>x[0]===old))st.value=old;
   if(m==='ankauf'&&t==='privat')st.value='keine';
   if(m==='ankauf'&&$('a_zahl').value==='Verrechnung mit Kauf'&&!aLeadId){}
+  kalkAuto();
   const q=$('a_quelle');if(m==='eingang'&&!q.dataset.u)q.value='Händler Inland';if(m==='ige'&&!q.dataset.u)q.value='Händler EU';if(m==='einfuhr'&&!q.dataset.u)q.value='Import Drittland';q.onchange=()=>q.dataset.u=1;
   h.innerHTML=m==='ankauf'?(t==='privat'?'Privatverkäufer: keine USt ausweisen. Das Fahrzeug wird später nach § 25a UStG (Differenzbesteuerung) weiterverkauft.':'Unternehmer: Bei Regelbesteuerung als Gutschrift mit USt-Ausweis (§ 14 Abs. 2 UStG). Der Unternehmer muss der Gutschrift zugestimmt haben. Bei Differenzbesteuerung des Verkäufers keine USt ausweisen, kein Vorsteuerabzug.')
    :m==='eingang'?'Der Einkaufsbeleg dokumentiert die Rechnung Ihres Lieferanten. Bei Rechnung mit USt bitte den Bruttobetrag eintragen. Ohne USt-Ausweis gilt das Fahrzeug als differenzbesteuert eingekauft.'
@@ -1006,14 +1007,44 @@ async function saveAnkauf(){
 const KALK_ART=[['diff','Verkauf differenzbesteuert (§ 25a), Einkauf ohne USt'],['regel_mit','Verkauf regelbesteuert, Einkauf mit USt (brutto)'],['regel_ohne','Verkauf regelbesteuert, Einkauf ohne USt (netto, EU, Einfuhr, privat)'],['exp_mit','Netto-Export, Einkauf mit USt (brutto)'],['exp_ohne','Netto-Export, Einkauf ohne USt (netto, privat)']];
 function kalkCard(){
   return `<div class="card"><details id="kk"><summary style="cursor:pointer;font-weight:600">Einkaufskalkulator: Was darf ich höchstens zahlen?</summary>
-  <div class="g" style="margin-top:10px">${SEL('kk_art','Wie wird das Fahrzeug ein- und verkauft?',KALK_ART,'diff','onchange="kalkRun()"')}
+  <div class="g" style="margin-top:10px"><div id="kk_auto" class="hint" style="grid-column:1/-1"></div>${SEL('kk_art','Wie wird das Fahrzeug ein- und verkauft?',KALK_ART,'diff','onchange="kalkRun()"')}
   ${F('kk_vk','Zielverkaufspreis (bei Export netto)','','number','step="0.01" oninput="kalkRun()"')}${F('kk_g','Gewünschter Gewinn EUR','1000','number','step="0.01" oninput="kalkRun()"')}${F('kk_k','Geplante Kosten netto EUR (Aufbereitung, TÜV, Reifen, Transport)','300','number','step="0.01" oninput="kalkRun()"')}</div>
   <div id="kk_out" class="hint" style="font-size:14px;color:var(--tx)"></div>
   <h4 style="margin:14px 0 4px">Vergleichspreise aus Börsen (von Hand eintragen)</h4>
   <div class="g">${[1,2,3].map(i=>F('kv_q'+i,'Quelle '+i+' (z. B. mobile.de)')+F('kv_p'+i,'Preis '+i,'','number','step="1" oninput="kalkRun()"')).join('')}</div>
   <div id="kv_out" class="hint"></div>
+  <div class="row"><button class="b s sm" onclick="kalkSuche()">Vergleichspreise suchen (Börsen öffnen)</button></div><div id="kv_links" class="hint" style="margin:6px 0"></div>
+  <label>Trefferliste aus der Börse hier einfügen (Preise werden herausgesucht)<textarea id="kv_paste" rows="3" placeholder="Seite markieren, kopieren, hier einfügen"></textarea></label><div class="row"><button class="b s sm" onclick="kalkPaste()">Preise aus Text übernehmen</button></div><div id="kv_pout" class="hint"></div>
   <div class="row"><button class="b s sm" onclick="kalkUse()">Höchstpreis als Ankaufspreis übernehmen</button></div>
   <div class="hint">Rein rechnerische Hilfe. Marktpreise (DAT, Schwacke) sind kostenpflichtig und deshalb nicht eingebaut; die Vergleichspreise tragen Sie aus Börsen selbst ein.</div></details></div>`;
+}
+
+// ---------- Vergleichspreise: Börsen-Links und Preise aus Text ----------
+function kalkSuche(){
+  const mk=(val('v_marke')||'').trim(),md=(val('v_modell')||'').trim();
+  if(!mk){alert('Bitte zuerst Marke (und Modell) eintragen oder den Fahrzeugschein scannen.');return;}
+  const y=parseInt((val('v_ez')||'').slice(0,4))||0,km=parseInt(val('v_km'))||0;
+  const sl=s=>s.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  const q=[mk,md,y||''].join(' ').trim();
+  let as=`https://www.autoscout24.de/lst/${sl(mk)}${md?'/'+sl(md):''}?sort=standard&desc=0&atype=C`+(y?`&fregfrom=${y-1}&fregto=${y+1}`:'')+(km?`&kmto=${Math.ceil(km*1.3/10000)*10000}`:'');
+  const ka=`https://www.kleinanzeigen.de/s-autos/${sl(mk+' '+md)}/k0c216`;
+  const mo='https://www.google.com/search?q='+encodeURIComponent('site:mobile.de '+q);
+  const L=[['AutoScout24',as],['Kleinanzeigen',ka],['mobile.de (über Suche)',mo],['mobile.de Startseite','https://suchen.mobile.de/fahrzeuge/search.html?isSearchRequest=true&s=Car&vc=Car']];
+  const o=$('kv_links');if(!o)return;
+  o.innerHTML='Börsen mit '+esc(q)+(km?', bis ca. '+Math.ceil(km*1.3/10000)*10000+' km':'')+': '+L.map(x=>`<a href="${x[1]}" target="_blank" rel="noopener">${esc(x[0])}</a>`).join(' · ')+'<br><span class="hint">Auf der Börse die besten Treffer ansehen. Dann die Trefferliste markieren, kopieren und unten einfügen, oder die Preise von Hand eintragen.</span>';
+  const d=$('kk');if(d)d.open=true;o.scrollIntoView({behavior:'smooth',block:'center'});
+}
+function kalkPaste(){
+  const t=($('kv_paste')||{}).value||'',P=[];
+  for(const m of t.matchAll(/(?:€\s*)?(\d{1,3}(?:[.  ]\d{3})+|\d{4,6})(?:,-|,\d{2})?\s*(?:€|EUR)|€\s*(\d{1,3}(?:[.  ]\d{3})+|\d{4,6})/gi)){
+    const n=parseInt((m[1]||m[2]).replace(/[.  ]/g,''));if(n>=500&&n<=250000)P.push(n);}
+  const out=$('kv_pout');
+  if(P.length<1){out.textContent='Keine Preise erkannt. Bitte die Trefferliste mit den €-Beträgen einfügen.';return;}
+  P.sort((a,b)=>a-b);const med=P[Math.floor((P.length-1)/2)];
+  const pick=P.slice().sort((a,b)=>Math.abs(a-med)-Math.abs(b-med)).slice(0,3).sort((a,b)=>a-b);
+  pick.forEach((p,i)=>{const e=$('kv_p'+(i+1));if(e)e.value=p;const q=$('kv_q'+(i+1));if(q&&!q.value)q.value='Börse (eingefügt)';});
+  out.textContent=P.length+' Preise erkannt (von '+eur(P[0])+' bis '+eur(P[P.length-1])+', mittlerer Wert '+eur(med)+'). In die drei Felder wurden die Preise rund um den mittleren Wert eingetragen. Ausreißer bitte prüfen.';
+  kalkRun();
 }
 let kalkMax=0;
 function kalkRun(){
@@ -1032,7 +1063,16 @@ function kalkRun(){
   if(ps.length){const av=ps.reduce((x,y)=>x+y,0)/ps.length;vo.textContent=`Durchschnitt ${eur(av)} (niedrigster ${eur(Math.min(...ps))}, höchster ${eur(Math.max(...ps))})`+(vk>0?`, Zielpreis liegt ${vk>=av?'über':'unter'} dem Durchschnitt um ${eur(Math.abs(vk-av))}.`:'.');}
   else vo.textContent='';
 }
-function kalkInit(){kalkRun();}
+function kalkAuto(){
+  const k=$('kk_art');if(!k||!$('a_steuer'))return;
+  const m=val('a_modus'),t=val('a_typ'),st=val('a_steuer');
+  const mit=(st==='regel'&&(m==='ankauf'||m==='eingang')),exp=/^exp/.test(k.value);
+  k.value=mit?(exp?'exp_mit':'regel_mit'):(exp?'exp_ohne':(st==='keine'?'diff':'regel_ohne'));
+  const ek=mit?'mit 19 % USt (brutto, Vorsteuerabzug)':(st==='netto'?'netto (EU-Erwerb oder Einfuhr)':'ohne USt ('+(m==='ankauf'&&t==='privat'?'Privatverkäufer':'Differenzbesteuerung des Lieferanten')+')');
+  const o=$('kk_auto');if(o)o.innerHTML='Aus dem Einkauf erkannt: <b>'+ek+'</b>. Verkauf: <b>'+(/^exp/.test(k.value)?'Netto-Export':(k.value==='diff'?'differenzbesteuert (§ 25a)':'regelbesteuert'))+'</b>. Bei Bedarf unten ändern.';
+  kalkRun();
+}
+function kalkInit(){kalkAuto();}
 function kalkUse(){if(kalkMax>0&&$('a_preis')){$('a_preis').value=kalkMax;$('a_preis').scrollIntoView({behavior:'smooth',block:'center'});}else alert('Zuerst eine Rechnung mit positivem Ergebnis durchführen.');}
 
 // ---------- Verkauf ----------
