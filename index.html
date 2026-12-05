@@ -47,6 +47,11 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;
 @media print{body{background:#fff}header,main,#overlay .bar{display:none!important}#overlay{position:static;display:block!important;background:#fff;padding:0}.page{max-width:none;padding:0}}
 #firmsw{display:flex;gap:6px;margin:0 10px 0 0}#firmsw button{padding:7px 12px;border:2px solid var(--ac);border-radius:8px;background:transparent;color:var(--ac);font-weight:600;cursor:pointer;font-size:13px}#firmsw button.on{background:var(--ac);color:#fff}
 #sychip{cursor:pointer;font-size:12px;padding:4px 10px;border-radius:12px;margin-left:8px;white-space:nowrap}.sy-aus{background:#e5e7eb;color:#555}.sy-gruen{background:#d1fae5;color:#065f46}.sy-gelb{background:#fef3c7;color:#92400e}.sy-rot{background:#fee2e2;color:#991b1b}
+/* Ausrichtung: Kopfzeile bündig mit dem Inhalt, Tabellen ohne Zeilenumbruch in Nummern, Aktionen dürfen umbrechen */
+.card>h3:first-child{margin-top:0}
+header{padding-left:max(16px,calc((100vw - 1000px)/2 + 16px));padding-right:max(16px,calc((100vw - 1000px)/2 + 16px))}
+@media (min-width:701px){main th:first-child,main td:first-child{white-space:nowrap}main td[style*="nowrap"]{white-space:normal!important}main td .b.sm{margin:2px 4px 2px 0}main td select,main td>input{width:auto;max-width:100%;min-width:0;margin-top:0}main td>input[type=date]{width:140px}}
+@media (max-width:700px){header{padding:8px 12px;gap:6px 8px}header h1{font-size:15px;margin:0;flex:1 1 60%;order:0}#firmsw{margin:0;order:2;flex:1 1 100%}#sychip{margin-left:auto;order:1}nav{order:5;flex:1 1 100%;display:flex;overflow-x:auto;gap:2px;-webkit-overflow-scrolling:touch;scrollbar-width:none}nav::-webkit-scrollbar{display:none}nav button{flex:none;white-space:nowrap;padding:8px 10px}main{padding:12px}}
 </style>
 </head>
 <body>
