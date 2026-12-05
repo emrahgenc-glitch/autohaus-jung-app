@@ -46,11 +46,12 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;
 @media (max-width:700px){input,select,textarea{font-size:16px!important}main table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}main td,main th{white-space:nowrap}}
 @media print{body{background:#fff}header,main,#overlay .bar{display:none!important}#overlay{position:static;display:block!important;background:#fff;padding:0}.page{max-width:none;padding:0}}
 #firmsw{display:flex;gap:6px;margin:0 10px 0 0}#firmsw button{padding:7px 12px;border:2px solid var(--ac);border-radius:8px;background:transparent;color:var(--ac);font-weight:600;cursor:pointer;font-size:13px}#firmsw button.on{background:var(--ac);color:#fff}
+#sychip{cursor:pointer;font-size:12px;padding:4px 10px;border-radius:12px;margin-left:8px;white-space:nowrap}.sy-aus{background:#e5e7eb;color:#555}.sy-gruen{background:#d1fae5;color:#065f46}.sy-gelb{background:#fef3c7;color:#92400e}.sy-rot{background:#fee2e2;color:#991b1b}
 </style>
 </head>
 <body>
 <header><h1 id="h1">Autohaus Jung</h1>
-<div id="firmsw"></div><nav id="nav"></nav></header>
+<div id="firmsw"></div><nav id="nav"></nav><span id="sychip" onclick="go('einst')"></span></header>
 <main id="main"></main>
 <div id="overlay"><div class="bar"><button class="b" onclick="window.print()">Drucken / als PDF speichern</button><button class="b s" onclick="signUI()">Am Bildschirm unterschreiben</button><button class="b s" onclick="closeDoc()">Schließen</button></div><div id="docs"></div></div>
 <datalist id="laender"><option>Deutschland</option><option>Belgien</option><option>Bulgarien</option><option>Dänemark</option><option>Estland</option><option>Finnland</option><option>Frankreich</option><option>Griechenland</option><option>Irland</option><option>Italien</option><option>Kroatien</option><option>Lettland</option><option>Litauen</option><option>Luxemburg</option><option>Malta</option><option>Niederlande</option><option>Österreich</option><option>Polen</option><option>Portugal</option><option>Rumänien</option><option>Schweden</option><option>Slowakei</option><option>Slowenien</option><option>Spanien</option><option>Tschechien</option><option>Ungarn</option><option>Zypern</option><option>Schweiz</option><option>Vereinigtes Königreich</option><option>Norwegen</option><option>Albanien</option><option>Bosnien und Herzegowina</option><option>Serbien</option><option>Nordmazedonien</option><option>Montenegro</option><option>Kosovo</option><option>Marokko</option><option>Tunesien</option><option>Ghana</option><option>Nigeria</option></datalist>
@@ -116,7 +117,7 @@ const firm=f=>f==='g'?S.settings2:S.settings;
 const FSEL=()=>[['j','Autohaus Jung (Jung GmbH)'],['g','Autohaus Gutenberg (Gutenberg Automobile GmbH)']];
 function withFirm(f,fn){const o=S.settings;S.settings=firm(f||'j');try{return fn();}finally{S.settings=o;}}
 function fidOf(key){const k=String(key||'');const a=S.docs.find(x=>x.id===k)||S.docs.find(x=>x.id===k.slice(2));if(a)return a.fid||'j';const v=S.vehicles.find(x=>x.id===k.slice(2))||S.vehicles.find(x=>x.id===k);return(v&&v.efid)||S.cur||'j';}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Speichern im Browser nicht möglich. Bitte Sicherung exportieren.')}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Speichern im Browser nicht möglich. Bitte Sicherung exportieren.')}try{if(typeof syncMark==='function')syncMark();}catch(e){}}
 const uid=()=>Math.random().toString(36).slice(2,10);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const eur=n=>(Number(n)||0).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
@@ -1756,6 +1757,7 @@ function einst0(){
   <h3>AGB (Verkauf)</h3><textarea id="e_agb" style="min-height:360px">${esc(s.agb)}</textarea>
   <p class="hint">Die AGB sind ein allgemeiner Muster-Entwurf für den Gebrauchtwagenhandel. Sie werden beim Erstellen in jeden Kaufvertrag kopiert. Spätere Änderungen betreffen nur neue Verträge. Vor dem Einsatz bitte von einem Rechtsanwalt oder dem Kfz-Verband prüfen lassen.</p>
   <div class="row"><button class="b" onclick="saveSettings()">Speichern</button><button class="b s" onclick="if(confirm('AGB auf Standardtext zurücksetzen?')){$('e_agb').value=AGB_DEFAULT}">AGB zurücksetzen</button></div></div>
+  <div class="card" id="synccard">${syCardInner()}</div>
   <div class="card"><h2>Sicherung</h2><div class="row"><button class="b s" onclick="exportData()">Daten exportieren</button><label class="b s" style="margin:0;cursor:pointer;display:inline-block;padding:9px 16px;border-radius:6px;border:1px solid var(--bd)">Daten importieren<input type="file" accept=".json" style="display:none" onchange="importData(this.files[0])"></label></div></div>`;
 }
 function uploadLogo(f){
@@ -1785,6 +1787,165 @@ function importData(f){
       try{for(const x of files)await DB.put(x);}catch(e){alert('Dateien konnten nicht wiederhergestellt werden.');}
       render();}}catch(e){alert('Datei ist keine gültige Sicherung.');}};r.readAsText(f);
 }
+
+// ---------- Online-Abgleich (Supabase, Stufe 1: Daten ohne Dateien) ----------
+const SB={url:'https://fopejxanczgyzubmcedc.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZvcGVqeGFuY3pneXp1Ym1jZWRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0NjMzNjYsImV4cCI6MjExMjAzOTM2Nn0.0ne7W0Uid87lX56tGG_HfH820tLHgLR1j5yRXBhnT7I'};
+const SYNC_KEY='aj_sync_v1';
+const SY=Object.assign({email:'',rt:'',ver:0,on:false,dirty:false},(()=>{try{return JSON.parse(localStorage.getItem(SYNC_KEY)||'{}')}catch(e){return{}}})());
+const SYT={tok:'',exp:0,seq:0,busy:false,msg:'',last:'',conflict:null,hide:false,timer:null,applying:false};
+function syPersist(){try{localStorage.setItem(SYNC_KEY,JSON.stringify({email:SY.email,rt:SY.rt,ver:SY.ver,on:SY.on,dirty:SY.dirty}))}catch(e){}}
+const syTime=()=>new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+async function syFetch(path,opt={}){
+  const h=Object.assign({apikey:SB.key,'Content-Type':'application/json'},opt.headers||{});
+  if(opt.auth!==false&&SYT.tok)h.Authorization='Bearer '+SYT.tok;
+  const o=Object.assign({},opt);delete o.auth;o.headers=h;
+  const r=await fetch(SB.url+path,o);let j=null;try{j=await r.json()}catch(e){}
+  return{ok:r.ok,status:r.status,j};
+}
+async function syToken(){
+  if(SYT.tok&&Date.now()<SYT.exp-30000)return true;
+  if(!SY.rt)return false;
+  const r=await syFetch('/auth/v1/token?grant_type=refresh_token',{method:'POST',auth:false,body:JSON.stringify({refresh_token:SY.rt})});
+  if(!r.ok){if(r.status>=400&&r.status<500){SY.on=false;SY.rt='';SYT.tok='';SYT.msg='Anmeldung abgelaufen, bitte neu anmelden.';syPersist();syUI();}return false;}
+  SYT.tok=r.j.access_token;SYT.exp=Date.now()+r.j.expires_in*1000;SY.rt=r.j.refresh_token;syPersist();return true;
+}
+async function syGet(){
+  const r=await syFetch('/rest/v1/app_state?firm=eq.j&select=data,version,updated_at');
+  if(!r.ok||!Array.isArray(r.j)||!r.j.length)throw new Error('Lesen fehlgeschlagen ('+r.status+')');
+  return r.j[0];
+}
+function syPayload(){
+  const p=JSON.parse(JSON.stringify(S));
+  if(p.settings&&p.settings.logo===DEFAULT_LOGO)p.settings.logo='@default';
+  if(p.settings2&&p.settings2.logo===GLOGO)p.settings2.logo='@default';
+  delete p.cur;return p;
+}
+function syApply(rem){
+  const d=JSON.parse(JSON.stringify(rem.data));
+  if(d.settings&&d.settings.logo==='@default')d.settings.logo=DEFAULT_LOGO;
+  if(d.settings2&&d.settings2.logo==='@default')d.settings2.logo=GLOGO;
+  const cur=S.cur||'j';
+  S=Object.assign(def(),d,{settings:Object.assign(def().settings,d.settings),settings2:Object.assign(G2(),d.settings2),cur});
+  SYT.applying=true;try{save();}finally{SYT.applying=false;}
+  SY.ver=rem.version;SY.dirty=false;SYT.last=syTime();SYT.conflict=null;syPersist();render();
+}
+function syBackup(label,payload){
+  try{
+    const ks=Object.keys(localStorage).filter(k=>k.startsWith('aj_sync_backup_')).sort();
+    while(ks.length>=2)localStorage.removeItem(ks.shift());
+    localStorage.setItem('aj_sync_backup_'+Date.now(),JSON.stringify({label,payload}));
+  }catch(e){}
+}
+function syncMark(){
+  if(SYT.applying)return;
+  SY.dirty=true;SYT.seq++;syPersist();
+  if(SY.on&&!SYT.conflict){clearTimeout(SYT.timer);SYT.timer=setTimeout(syPush,3000);}
+  syUI();
+}
+async function syPush(){
+  if(!SY.on||SYT.busy||SYT.conflict||!SY.dirty)return;
+  SYT.busy=true;const seq=SYT.seq;let again=false;
+  try{
+    if(!await syToken()){SYT.busy=false;syUI();return;}
+    const r=await syFetch('/rest/v1/app_state?firm=eq.j&version=eq.'+SY.ver,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({data:syPayload(),version:SY.ver+1})});
+    if(!r.ok){SYT.msg='Hochladen fehlgeschlagen ('+r.status+').';}
+    else if(!Array.isArray(r.j)||!r.j.length){const rem=await syGet();SYT.conflict={rem};SYT.hide=false;SYT.msg='';}
+    else{SY.ver=r.j[0].version;if(seq===SYT.seq)SY.dirty=false;else again=true;SYT.last=syTime();SYT.msg='';}
+    syPersist();
+  }catch(e){SYT.msg='Offline: Änderungen werden später übertragen.';}
+  SYT.busy=false;syUI();
+  if(again)SYT.timer=setTimeout(syPush,1500);
+}
+const syEditing=()=>{const a=document.activeElement;return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.closest&&a.closest('#main'));};
+async function syPull(){
+  if(!SY.on||SYT.busy||SYT.conflict)return;
+  try{
+    if(!await syToken())return;
+    const rem=await syGet();
+    if(rem.version>SY.ver){
+      if(!SY.dirty){if(syEditing())return;syApply(rem);}
+      else{SYT.conflict={rem};SYT.hide=false;}
+    }
+    SYT.msg='';
+  }catch(e){SYT.msg='Offline.';}
+  syUI();
+}
+async function syFirst(){
+  const rem=await syGet();
+  const localEmpty=!S.vehicles.length&&!S.docs.length&&!S.contacts.length;
+  const remEmpty=!rem.data||!rem.data.docs;
+  SY.ver=rem.version;
+  if(remEmpty){
+    if(!localEmpty&&typeof exportData==='function'){try{await exportData();}catch(e){}}
+    SY.dirty=true;syPersist();await syPush();
+  }else if(localEmpty){syApply(rem);}
+  else{SYT.conflict={rem,first:true};SYT.hide=false;syPersist();}
+}
+async function syLogin(){
+  const email=($('sy_email')||{}).value.trim(),pw=($('sy_pw')||{}).value||'';
+  if(!email||!pw){alert('Bitte E-Mail und Passwort eingeben.');return;}
+  SYT.msg='Melde an …';syUI();
+  try{
+    const r=await syFetch('/auth/v1/token?grant_type=password',{method:'POST',auth:false,body:JSON.stringify({email,password:pw})});
+    if($('sy_pw'))$('sy_pw').value='';
+    if(!r.ok){SYT.msg='Anmeldung fehlgeschlagen: '+((r.j&&(r.j.msg||r.j.error_description))||r.status);syUI();return;}
+    SYT.tok=r.j.access_token;SYT.exp=Date.now()+r.j.expires_in*1000;SY.rt=r.j.refresh_token;SY.email=email;SY.on=true;syPersist();
+    SYT.msg='';await syFirst();
+  }catch(e){SYT.msg='Keine Verbindung zum Online-Speicher.';}
+  syUI();
+}
+function syLogout(){
+  if(SY.dirty&&!confirm('Es gibt Änderungen, die noch nicht online sind. Trotzdem abmelden?'))return;
+  SY.on=false;SY.rt='';SYT.tok='';SYT.conflict=null;SYT.msg='';syPersist();syUI();
+}
+async function syNow(){await syPull();await syPush();}
+function syTake(){
+  const c=SYT.conflict;if(!c)return;
+  if(!confirm('Online-Stand übernehmen? Ihre Änderungen auf diesem Gerät werden ersetzt. Eine Sicherung bleibt auf diesem Gerät gespeichert.'))return;
+  syBackup('lokal vor Online-Stand',syPayload());syApply(c.rem);
+}
+function syKeep(){
+  const c=SYT.conflict;if(!c)return;
+  if(!confirm('Ihren Stand hochladen? Der Online-Stand wird ersetzt (Änderungen von anderen Geräten gehen verloren). Eine Sicherung des Online-Stands bleibt auf diesem Gerät gespeichert.'))return;
+  syBackup('online vor Upload',c.rem.data);
+  SY.ver=c.rem.version;SY.dirty=true;SYT.conflict=null;syPersist();syPush();syUI();
+}
+function syLater(){SYT.hide=true;syUI();}
+function syCount(d){d=d||{};return (d.vehicles||[]).length+' Fahrzeuge, '+(d.contacts||[]).length+' Kontakte, '+(d.docs||[]).length+' Belege';}
+function syState(){
+  if(!SY.on)return['aus','Online-Abgleich: aus'];
+  if(SYT.conflict)return['rot','Konflikt – bitte entscheiden'];
+  if(SYT.busy)return['gelb','Gleiche ab …'];
+  if(SYT.msg&&/Offline|Keine/.test(SYT.msg))return['gelb','Offline'];
+  if(SY.dirty)return['gelb','Nicht übertragen'];
+  return['gruen','Abgeglichen'+(SYT.last?' '+SYT.last:'')];
+}
+function syCardInner(){
+  const st=syState();
+  const login=SY.on?`<p>Angemeldet als <b>${esc(SY.email)}</b>. Status: <b>${esc(st[1])}</b>.</p><div class="row"><button class="b" onclick="syNow()">Jetzt abgleichen</button> <button class="b s" onclick="syLogout()">Abmelden</button></div>`
+  :`<div class="g"><label>E-Mail<input id="sy_email" type="email" value="${esc(SY.email)}" autocomplete="username"></label><label>Passwort<input id="sy_pw" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')syLogin()"></label></div><div class="row"><button class="b" onclick="syLogin()">Anmelden</button></div>`;
+  return `<h2>Online-Abgleich</h2><p class="hint">Gleicht Fahrzeuge, Kontakte, Belege, Kosten und Einstellungen beider Firmen zwischen Ihren Geräten ab. Fotos und Dokumente (Fahrzeugakte) bleiben vorerst auf dem jeweiligen Gerät. Ohne Internet arbeitet das Programm weiter und überträgt später.</p>${login}${SYT.msg?`<p class="hint" style="color:#b00020">${esc(SYT.msg)}</p>`:''}`;
+}
+function syUI(){
+  const st=syState(),chip=$('sychip');
+  if(chip){chip.className='sy-'+st[0];chip.textContent=st[1];chip.title='Online-Abgleich';}
+  const card=$('synccard');if(card)card.innerHTML=syCardInner();
+  let m=$('syconf');
+  if(SYT.conflict&&!SYT.hide){
+    if(!m){m=document.createElement('div');m.id='syconf';m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';document.body.appendChild(m);}
+    const c=SYT.conflict;
+    m.innerHTML=`<div class="card" style="max-width:560px;background:#fff"><h2>${c.first?'Auf beiden Seiten sind schon Daten':'Auf einem anderen Gerät wurde etwas geändert'}</h2>
+    <p>Dieses Gerät: <b>${esc(syCount(S))}</b><br>Online-Speicher: <b>${esc(syCount(c.rem.data))}</b>${c.rem.updated_at?' (zuletzt '+esc(new Date(c.rem.updated_at).toLocaleString('de-DE'))+')':''}</p>
+    <p class="hint">Es wird nichts automatisch überschrieben. Die jeweils ersetzte Seite wird vorher als Sicherung auf diesem Gerät abgelegt.</p>
+    <div class="row"><button class="b" onclick="syTake()">Online-Stand übernehmen</button> <button class="b s" onclick="syKeep()">Meinen Stand hochladen</button> <button class="b s" onclick="syLater()">Später entscheiden</button></div></div>`;
+  }else if(m)m.remove();
+}
+setInterval(syPull,60000);
+window.addEventListener('focus',()=>{syPull();});
+window.addEventListener('online',()=>{syPull().then(syPush);});
+if(SY.on)setTimeout(()=>{syPull().then(syPush);},1500);
+setTimeout(syUI,50);
+
 render();
 if('serviceWorker' in navigator&&/^https?:/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
