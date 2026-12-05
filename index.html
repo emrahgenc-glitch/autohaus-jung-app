@@ -1791,9 +1791,9 @@ function importData(f){
 // ---------- Online-Abgleich (Supabase, Stufe 1: Daten ohne Dateien) ----------
 const SB={url:'https://fopejxanczgyzubmcedc.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZvcGVqeGFuY3pneXp1Ym1jZWRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0NjMzNjYsImV4cCI6MjExMjAzOTM2Nn0.0ne7W0Uid87lX56tGG_HfH820tLHgLR1j5yRXBhnT7I'};
 const SYNC_KEY='aj_sync_v1';
-const SY=Object.assign({email:'',rt:'',ver:0,on:false,dirty:false},(()=>{try{return JSON.parse(localStorage.getItem(SYNC_KEY)||'{}')}catch(e){return{}}})());
+const SY=Object.assign({email:'',rt:'',ver:0,on:false,dirty:false,keep:true},(()=>{try{return JSON.parse(localStorage.getItem(SYNC_KEY)||'{}')}catch(e){return{}}})());
 const SYT={tok:'',exp:0,seq:0,busy:false,msg:'',last:'',conflict:null,hide:false,timer:null,applying:false};
-function syPersist(){try{localStorage.setItem(SYNC_KEY,JSON.stringify({email:SY.email,rt:SY.rt,ver:SY.ver,on:SY.on,dirty:SY.dirty}))}catch(e){}}
+function syPersist(){try{localStorage.setItem(SYNC_KEY,JSON.stringify({email:SY.email,rt:SY.keep?SY.rt:'',ver:SY.ver,on:SY.keep?SY.on:false,dirty:SY.dirty,keep:SY.keep}))}catch(e){}}
 const syTime=()=>new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
 async function syFetch(path,opt={}){
   const h=Object.assign({apikey:SB.key,'Content-Type':'application/json'},opt.headers||{});
@@ -1882,7 +1882,7 @@ async function syFirst(){
   else{SYT.conflict={rem,first:true};SYT.hide=false;syPersist();}
 }
 async function syLogin(){
-  const email=($('sy_email')||{}).value.trim(),pw=($('sy_pw')||{}).value||'';
+  const email=($('sy_email')||{}).value.trim(),pw=($('sy_pw')||{}).value||'';if($('sy_keep'))SY.keep=$('sy_keep').checked;
   if(!email||!pw){alert('Bitte E-Mail und Passwort eingeben.');return;}
   SYT.msg='Melde an …';syUI();
   try{
@@ -1894,6 +1894,7 @@ async function syLogin(){
   }catch(e){SYT.msg='Keine Verbindung zum Online-Speicher.';}
   syUI();
 }
+function syKeepToggle(v){SY.keep=!!v;syPersist();}
 function syLogout(){
   if(SY.dirty&&!confirm('Es gibt Änderungen, die noch nicht online sind. Trotzdem abmelden?'))return;
   SY.on=false;SY.rt='';SYT.tok='';SYT.conflict=null;SYT.msg='';syPersist();syUI();
@@ -1922,9 +1923,9 @@ function syState(){
 }
 function syCardInner(){
   const st=syState();
-  const login=SY.on?`<p>Angemeldet als <b>${esc(SY.email)}</b>. Status: <b>${esc(st[1])}</b>.</p><div class="row"><button class="b" onclick="syNow()">Jetzt abgleichen</button> <button class="b s" onclick="syLogout()">Abmelden</button></div>`
-  :`<div class="g"><label>E-Mail<input id="sy_email" type="email" value="${esc(SY.email)}" autocomplete="username"></label><label>Passwort<input id="sy_pw" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')syLogin()"></label></div><div class="row"><button class="b" onclick="syLogin()">Anmelden</button></div>`;
-  return `<h2>Online-Abgleich</h2><p class="hint">Gleicht Fahrzeuge, Kontakte, Belege, Kosten und Einstellungen beider Firmen zwischen Ihren Geräten ab. Fotos und Dokumente (Fahrzeugakte) bleiben vorerst auf dem jeweiligen Gerät. Ohne Internet arbeitet das Programm weiter und überträgt später.</p>${login}${SYT.msg?`<p class="hint" style="color:#b00020">${esc(SYT.msg)}</p>`:''}${SY.on?`<p class="hint">Fahrzeugdateien: ${SYF.msg?'<span style="color:#b00020">'+esc(SYF.msg)+'</span>':(SYF.last?'zuletzt geprüft '+SYF.last+' ('+SYF.up+' hochgeladen, '+SYF.down+' geladen, '+SYF.del+' gelöscht seit dem Start)':'noch nicht geprüft')}. Ausweise und Kundenunterlagen werden nicht online gespeichert.</p>`:''}`;
+  const login=SY.on?`<p>Angemeldet als <b>${esc(SY.email)}</b>. Status: <b>${esc(st[1])}</b>.</p><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input type="checkbox" id="sy_keep" ${SY.keep?'checked':''} onchange="syKeepToggle(this.checked)" style="width:auto"> Angemeldet bleiben (Login auf diesem Gerät merken)</label><div class="row"><button class="b" onclick="syNow()">Jetzt abgleichen</button> <button class="b s" onclick="syLogout()">Abmelden</button></div>`
+  :`<div class="g"><label>E-Mail<input id="sy_email" type="email" value="${esc(SY.email)}" autocomplete="username"></label><label>Passwort<input id="sy_pw" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')syLogin()"></label></div><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input type="checkbox" id="sy_keep" ${SY.keep?'checked':''} onchange="syKeepToggle(this.checked)" style="width:auto"> Angemeldet bleiben (Login auf diesem Gerät merken)</label><div class="row"><button class="b" onclick="syLogin()">Anmelden</button></div>`;
+  return `<h2>Online-Abgleich</h2><p class="hint">Gleicht Fahrzeuge, Kontakte, Belege, Kosten und Einstellungen beider Firmen zwischen Ihren Geräten ab. Auch die Fahrzeugdateien werden abgeglichen. Ohne Internet arbeitet das Programm weiter und überträgt später.</p>${login}${SYT.msg?`<p class="hint" style="color:#b00020">${esc(SYT.msg)}</p>`:''}${SY.on?`<p class="hint">Fahrzeugdateien: ${SYF.msg?'<span style="color:#b00020">'+esc(SYF.msg)+'</span>':(SYF.last?'zuletzt geprüft '+SYF.last+' ('+SYF.up+' hochgeladen, '+SYF.down+' geladen, '+SYF.del+' gelöscht seit dem Start)':'noch nicht geprüft')}. Ausweise und Kundenunterlagen werden nicht online gespeichert.</p>`:''}`;
 }
 function syUI(){
   const st=syState(),chip=$('sychip');
