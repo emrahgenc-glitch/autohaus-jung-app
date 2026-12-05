@@ -680,6 +680,7 @@ function home(){
   ${wv.length?`<div class="card"><h2>Wiedervorlagen fällig (${wv.length})</h2>${wv.map(x=>`<div>${dt(x.wv)} · ${esc(x.name)} ${esc(x.tel)} ${esc(x.note)}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('leads')">Zu den Interessenten</button></div></div>`:''}
   ${lang.length?`<div class="card"><h2>Lange Standzeit (über 60 Tage)</h2>${lang.map(v=>`<div>${esc(vName(v))}: ${vDays(v)} Tage, EK ${eur(ekV(v))}${v.lp?', Listenpreis '+eur(v.lp):''}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('bestand')">Zum Bestand</button></div></div>`:''}
   ${preisHomeCard()}
+  ${sfHomeCard()}
   ${(()=>{const u=mahnRows().filter(x=>x.tage>0),rv=VF().filter(v=>v.status==='Reserviert'&&v.resBis&&v.resBis<today());return (u.length?`<div class="card"><h2>Überfällige Rechnungen (${u.length})</h2>${u.map(x=>`<div>${x.d.no} · ${esc(x.d.buyer.name)} · ${eur(x.offen)} · ${x.tage} Tage überfällig</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('belege')">Zum Mahnwesen</button></div></div>`:'')+(rv.length?`<div class="card"><h2>Reservierung abgelaufen (${rv.length})</h2>${rv.map(v=>`<div>${esc(vName(v))} · bis ${dt(v.resBis)}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('bestand')">Zum Bestand</button></div></div>`:'');})()}
   <div class="card"><h2>Ablauf</h2><ol><li><b>Ankauf:</b> Verkäufer und Fahrzeug erfassen. Das Programm erstellt die Gutschrift und legt das Fahrzeug im Bestand an.</li>
   <li><b>Bestand:</b> Kosten und Listenpreis pflegen, Marge und Standzeit im Blick behalten.</li>
@@ -931,6 +932,7 @@ function ankauf(){
   </div>
   <div class="m_rech" style="display:none"><h3>Rechnung des Lieferanten</h3><div class="g">${F('a_rnr','Rechnungsnummer des Lieferanten')}${F('a_rdat','Rechnungsdatum','','date')}
   <span class="m_einf" style="display:none">${F('a_zoll','Zoll und Einfuhrabgaben netto EUR','0','number','step="0.01"')}</span><span class="m_einf" style="display:none">${F('a_eust','Einfuhrumsatzsteuer laut Zollbescheid EUR (leer = 19 % berechnen)','','number','step="0.01"')}</span></div></div>
+  <h3>Steuerfall und Verkäufernachweis</h3><div class="g">${SEL('a_vst','Verkäufer-Status (Unternehmer ohne USt-Ausweis)',SF_VST,'offen')}${CB('a_vpriv','Verkäufer erklärt: Privatperson, kein Unternehmer, kein Vorsteuerabzug',false)}${CB('a_gzu','Unternehmer hat der Gutschrift zugestimmt (§ 14 Abs. 2 UStG)',false)}${CB('a_nw','<span id="a_nwl"></span>',false)}</div><div id="a_sf"></div>
   <h3>Preis und Zahlung</h3><div class="g">${F('a_preis','Preis (Betrag, den der Verkäufer erhält)','','number','step="0.01"')}
   ${SEL('a_steuer','Steuer beim Einkauf',[['keine','Keine USt ausgewiesen (Privat / Differenzbesteuerung)'],['regel','Regelbesteuert: 19 % USt im Preis enthalten']],'keine','onchange="kalkAuto()"')}
   ${SEL('a_zahl','Zahlungsart',[['Barzahlung bei Übergabe','Barzahlung'],['Überweisung','Überweisung'],['Verrechnung mit Kauf','Verrechnung mit Kauf']],'Überweisung')}
@@ -958,6 +960,7 @@ function ankaufUpd(){
    :m==='eingang'?'Der Einkaufsbeleg dokumentiert die Rechnung Ihres Lieferanten. Bei Rechnung mit USt bitte den Bruttobetrag eintragen. Ohne USt-Ausweis gilt das Fahrzeug als differenzbesteuert eingekauft.'
    :m==='ige'?'Bei Netto-Erwerb aus dem EU-Ausland schuldet das Autohaus die Erwerbsteuer (19 %), kann sie aber zugleich als Vorsteuer abziehen. Der Weiterverkauf erfolgt regelbesteuert, nicht differenzbesteuert. Meldung in der Umsatzsteuer-Voranmeldung nötig. Prüfen, ob die Rechnung Ihre USt-IdNr. trägt.'
    :'Bei Einfuhr aus einem Drittland: Einkaufspreis netto plus Zoll. Die Einfuhrumsatzsteuer (19 %) wird zusätzlich fällig und ist als Vorsteuer abziehbar. Der Weiterverkauf erfolgt regelbesteuert. Zollbescheid in die Fahrzeugakte legen. Zulassung nur mit Verzollung und Unbedenklichkeitsnachweisen.';
+  ankaufSF();
 }
 function ankaufPre(){
   if(!aPre)return;const a=aPre;aPre=null;
@@ -990,12 +993,13 @@ async function saveAnkauf(){
     if(m==='einfuhr'){zoll=parseFloat(val('a_zoll'))||0;eust=parseFloat(val('a_eust'));if(isNaN(eust))eust=Math.round((preis+zoll)*19)/100;}
     if(m==='ige'&&val('a_steuer')==='netto'&&!c.ustid&&!confirm('Für einen EU-Erwerb sollte die USt-IdNr. des Lieferanten erfasst sein. Trotzdem fortfahren?'))return;
   }
+  {const sf=sfPruef(sfInputForm()),rot=sf.items.filter(x=>x.l==='r');if(rot.length&&!confirm('Steuerfall-Prüfung ('+sf.fall+'):\n\n'+rot.map(x=>'• '+x.t).join('\n')+'\n\nTrotzdem fortfahren?'))return;}
   storeContact(c);
   const fid=val('a_firma')||'j';S.cur=fid;
   const sv=val('a_steuer');
   const steuer=(m==='ankauf'&&c.typ==='privat')?'keine':sv;
   const ek=m==='einfuhr'?preis+zoll:preis;
-  const veh={id:uid(),...v,ek,efid:fid,status:'Bestand',steuer:(sv==='regel'||sv==='netto')?'regel':'diff',ekNetto:(sv==='netto'),modus:m,quelle:val('a_quelle'),nr:'F-'+String(S.vehicles.length+1).padStart(4,'0')};
+  const veh={id:uid(),...v,ek,efid:fid,status:'Bestand',steuer:(sv==='regel'||sv==='netto')?'regel':'diff',ekNetto:(sv==='netto'),modus:m,nach:sfNachForm(),quelle:val('a_quelle'),nr:'F-'+String(S.vehicles.length+1).padStart(4,'0')};
   const doc={id:uid(),type:'ankauf',fid,modus:m,quelle:val('a_quelle'),no:nextNo('AN',fid),date:val('a_datum')||today(),seller:c,veh,preis,steuer,zahl:val('a_zahl'),iban:val('a_iban'),unt:val('a_unt'),ident,pruef,zust,rnr,rdat,zoll,eust};
   veh.ankaufDoc=doc.id;S.vehicles.push(veh);S.docs.push(doc);
   if(aLeadId){const l=(S.aleads||[]).find(x=>x.id===aLeadId);if(l){l.status='Gekauft';l.fz=veh.id;}aLeadId=null;}
@@ -1089,7 +1093,7 @@ function verkauf(){
   return `<div class="card"><h2>Fahrzeugverkauf, Kaufvertrag und Rechnung</h2>
   ${best.length?'':'<p class="hint">Kein Fahrzeug im Bestand. Bitte zuerst einen Ankauf erfassen.</p>'}
   <div class="g">${SEL('s_firma','Verkauf durch Firma',FSEL(),S.cur||'j')}</div><h3>Fahrzeug</h3><div class="g">${SEL('s_veh','Fahrzeug aus Bestand',[['','– wählen –'],...best.map(v=>[v.id,vName(v)+' – EK '+eur(v.ek)+(v.status==='Reserviert'?' (reserviert)':'')])],sel,'onchange="vehChanged()"')}</div>
-  <div class="hint" id="s_vinfo"></div>
+  <div class="hint" id="s_vinfo"></div><div id="s_sf"></div>
   <h3>Käufer</h3>${contactPick('k_')}<div style="height:8px"></div>${contactFields('k_')}
   <h3>Preis und Konditionen</h3><div class="g">${F('s_preis','Verkaufspreis (Endpreis; bei Netto-Export der Nettopreis)','','number','step="0.01" oninput="this.dataset.auto=\'\'"')}
   ${SEL('s_steuer','Besteuerung',[['diff','Differenzbesteuerung § 25a UStG (keine USt ausgewiesen)'],['regel','Regelbesteuerung (19 % USt ausgewiesen)'],['ausfuhr','Netto-Export Drittland: steuerfreie Ausfuhrlieferung'],['igl','Netto-Export EU: steuerfreie innergemeinschaftliche Lieferung']],'diff','onchange="verkaufUpd()"')}
@@ -1112,6 +1116,7 @@ function verkauf(){
 function vehChanged(){const v=S.vehicles.find(x=>x.id===val('s_veh'));if(v&&$('s_firma'))$('s_firma').value=v.efid||'j';if(v&&$('s_steuer'))$('s_steuer').value=v.steuer;verkaufUpd();}
 function verkaufUpd(){
   const v=S.vehicles.find(x=>x.id===val('s_veh'));
+  if($('s_sf'))$('s_sf').innerHTML=v?sfHtml(sfPruef(sfInputVeh(v))):'';
   $('s_vinfo').textContent=v?`EK ${eur(ekV(v))} · Kosten ${eur(vKosten(v))}${v.lp?' · Listenpreis '+eur(v.lp):''} · ${v.km||'?'} km · EZ ${dt(v.ez)} · Standard-Besteuerung: ${v.steuer==='regel'?'Regel':'Differenz'}`:'';
   if(v&&v.resDoc){const rd=S.docs.find(x=>x.id===v.resDoc);if(rd){$('s_vinfo').textContent+=` · Reserviert für ${rd.buyer.name} bis ${dt(v.resBis)}${rd.anz?', Anzahlung '+eur(rd.anz):''}`;const sa=$('s_anz');if(sa&&sa.dataset.rv!==v.id){sa.dataset.rv=v.id;if(!(+sa.value))sa.value=rd.anz||0;}if($('k_name')&&!$('k_name').value&&$('k_name').dataset.rv!==v.id){$('k_name').dataset.rv=v.id;const c=S.contacts.find(x=>x.name===rd.buyer.name);if(c)fillContact('k_',c.id);}}}
   if(v&&v.lp){const pp=$('s_preis');if(!pp.value||pp.dataset.auto==='1'){pp.value=v.lp;pp.dataset.auto='1';}}
@@ -1207,6 +1212,102 @@ function preisCfgCard(){
   <div class="row"><button class="b" onclick="saveCfg()">Speichern</button></div></div>`;
 }
 function saveCfg(){S.cfg={standWarn:Math.max(1,parseInt(val('cfg_tage'))||60),zielGewinn:Math.max(0,parseFloat(val('cfg_zg'))||0)};save();render();}
+// ---------- Steuerfall-Prüfung ----------
+const SF_VST=[['offen','Noch nicht geklärt'],['diff','Verkäufer hat differenzbesteuert (§ 25a), Hinweis auf Rechnung/Erklärung'],['klein','Kleinunternehmer (§ 19 UStG), keine USt'],['befreit','Steuerfreie Lieferung ohne Vorsteuerabzug']];
+function sfFall(i){
+  const m=i.m||'ankauf';
+  if(m==='ankauf')return (i.typ==='privat'||i.steuer==='keine')?{diff:true,t:'Differenzbesteuerung § 25a – '+(i.typ==='privat'?'Privatverkäufer':'Unternehmer ohne USt-Ausweis')}:{diff:false,t:'Regelbesteuerung – Gutschrift mit 19 % USt'};
+  if(m==='eingang')return i.steuer==='regel'?{diff:false,t:'Regelbesteuerung – Lieferantenrechnung mit 19 % USt'}:{diff:true,t:'Differenzbesteuerung § 25a – Lieferant ohne USt-Ausweis'};
+  if(m==='ige')return i.steuer==='keine'?{diff:true,t:'Differenzbesteuerung § 25a – EU-Lieferant differenzbesteuert'}:{diff:false,t:'Regelbesteuerung – EU-Erwerb netto'};
+  return {diff:false,t:'Regelbesteuerung – Einfuhr aus Drittland'};
+}
+// Welche Nachweisfelder zum Steuerfall gehören
+function sfRel(i){
+  const m=i.m||'ankauf',f=sfFall(i),r={vst:false,vpriv:false,gzu:false,nw:'',nwR:false};
+  if(m==='ankauf'){
+    if(i.typ==='privat')r.vpriv=true;
+    else if(f.diff){r.vst=true;r.nw='Nachweis des Verkäufers (Rechnung mit Hinweis oder schriftliche Erklärung) liegt in der Akte';}
+    else r.gzu=true;
+  }else if(m==='eingang'){
+    if(f.diff){r.nw='Rechnung enthält den Hinweis auf Differenzbesteuerung (§ 25a), Kopie liegt in der Akte';r.nwR=true;}
+    else r.nw='Rechnung des Lieferanten mit USt-Ausweis und allen Pflichtangaben (§ 14 UStG) liegt vor';
+  }else if(m==='ige'){
+    if(f.diff){r.nw='Rechnung des EU-Lieferanten enthält den Hinweis auf Differenzbesteuerung, Kopie liegt in der Akte';r.nwR=true;}
+    else r.nw='Rechnung des EU-Lieferanten ohne USt, mit beiden USt-IdNr., liegt in der Akte';
+  }else r.nw='Zollbescheid mit Einfuhrumsatzsteuer liegt in der Akte';
+  return r;
+}
+function sfPruef(i){
+  const f=sfFall(i),rel=sfRel(i),it=[],R=t=>it.push({l:'r',t}),G=t=>it.push({l:'g',t}),O=t=>it.push({l:'o',t});
+  if(i.noDoc){G('Kein Einkaufsbeleg mit diesem Fahrzeug verknüpft. Den Verkäufernachweis bitte von Hand in der Fahrzeugakte prüfen.');return{fall:f.t,items:it};}
+  const m=i.m||'ankauf',adr=!!(i.strasse&&i.plz&&i.ort);
+  if(!i.name||!adr)R('Name oder Anschrift des '+(m==='ankauf'?'Verkäufers':'Lieferanten')+' fehlt. Beides gehört auf den Beleg.');else O('Name und Anschrift sind erfasst.');
+  if(m==='ankauf'&&i.typ==='privat'){
+    if(i.vpriv)O('Erklärung „Privatperson, kein Unternehmer“ liegt vor. Die Lieferung erfolgt ohne USt, § 25a ist anwendbar.');
+    else G('Erklärung des Verkäufers „Privatperson, kein Unternehmer, kein Vorsteuerabzug“ ist nicht bestätigt. Sie belegt, dass keine USt geschuldet wurde (Voraussetzung für § 25a).');
+    if(i.ident)O('Ausweisdaten sind erfasst.');else G('Keine Ausweisdaten erfasst. Für den Nachweis, wer verkauft hat, dringend empfohlen.');
+  }else if(m==='ankauf'&&f.diff){
+    if(i.vst==='offen'||!i.vst)R('Unklar, warum der Unternehmer ohne USt verkauft. Ein regelbesteuerter Unternehmer müsste mit 19 % USt abrechnen (dann Regelbesteuerung wählen). Bitte Verkäufer-Status wählen.');
+    else O('Verkäufer-Status: '+(SF_VST.find(x=>x[0]===i.vst)||[,''])[1]+'.');
+    if(!i.ustid)G('Keine USt-IdNr. oder Steuernummer des Verkäufers erfasst.');
+  }else if(m==='ankauf'){
+    if(i.ustid)O('USt-IdNr. des Verkäufers ist erfasst.');else R('USt-IdNr. oder Steuernummer des Verkäufers fehlt. Sie ist Pflicht auf der Gutschrift mit USt (§ 14 Abs. 4 UStG).');
+    if(i.gzu)O('Zustimmung zur Gutschrift ist bestätigt.');else R('Zustimmung des Unternehmers zur Gutschrift fehlt (§ 14 Abs. 2 UStG). Ohne vorherige Zustimmung ist es keine Rechnung, die Vorsteuer ist gefährdet.');
+  }else if(m==='eingang'&&!f.diff){
+    if(i.ustid)O('USt-IdNr. des Lieferanten ist erfasst.');else R('USt-IdNr. oder Steuernummer des Lieferanten fehlt. Ohne sie ist der Vorsteuerabzug gefährdet.');
+  }else if(m==='ige'&&!f.diff){
+    if(!i.ustid)R('USt-IdNr. des EU-Lieferanten fehlt.');
+    else if(/^DE/i.test(i.ustid))R('Für einen EU-Erwerb wird die USt-IdNr. eines anderen EU-Staates erwartet, nicht DE.');
+    else O('USt-IdNr. des EU-Lieferanten ist erfasst.');
+    if(i.land==='Deutschland')G('Als Land ist Deutschland eingetragen. Prüfen, ob es wirklich ein EU-Erwerb ist.');
+    G('Erwerbsteuer in der Umsatzsteuer-Voranmeldung melden (wirkt zusammen mit der Vorsteuer neutral).');
+  }
+  if(rel.nw){
+    if(i.nw)O('Bestätigt: '+rel.nw+'.');else(rel.nwR?R:G)('Nicht bestätigt: '+rel.nw+'.');
+  }
+  if(f.diff)O('Weiterverkauf: Differenzbesteuerung (Standard) oder Netto-Export in Drittland. EU-Lieferung steuerfrei nur mit Verzicht nach § 25a Abs. 8 UStG.');
+  else O('Weiterverkauf: Regelbesteuerung, Netto-Export oder steuerfreie EU-Lieferung an Unternehmer mit gültiger USt-IdNr. Differenzbesteuerung ist für dieses Fahrzeug nicht zulässig.');
+  return{fall:f.t,items:it};
+}
+const sfLvl=res=>res.items.some(x=>x.l==='r')?'r':res.items.some(x=>x.l==='g')?'g':'o';
+const SFC={r:['#991b1b','#fee2e2','Fehlt'],g:['#92400e','#fef3c7','Prüfen'],o:['#065f46','#d1fae5','Ok']};
+const sfTag=l=>`<span class="tag" style="white-space:nowrap;background:${SFC[l][1]};color:${SFC[l][0]};border-color:${SFC[l][1]}">${SFC[l][2]}</span>`;
+function sfHtml(res){
+  return `<div style="border:1px solid var(--bd);border-radius:8px;padding:10px;margin:10px 0"><b>Steuerfall: ${esc(res.fall)}</b>${res.items.map(x=>`<div style="margin:5px 0;font-size:13px">${sfTag(x.l)} ${esc(x.t)}</div>`).join('')}</div>`;
+}
+function sfInputForm(){
+  const c=readContact('a_'),ck=id=>!!($(id)&&$(id).checked);
+  return{m:val('a_modus')||'ankauf',typ:c.typ,name:c.name,strasse:c.strasse,plz:c.plz,ort:c.ort,ustid:c.ustid,land:c.land,steuer:val('a_steuer'),vst:val('a_vst'),vpriv:ck('a_vpriv'),gzu:ck('a_gzu'),nw:ck('a_nw'),ident:!!(val('i_nr')||c.ausweis)};
+}
+function sfNachForm(){const i=sfInputForm(),r=sfRel(i);return{vst:r.vst?i.vst:'',vpriv:r.vpriv&&i.vpriv,gzu:r.gzu&&i.gzu,nw:!!r.nw&&i.nw};}
+function ankaufSF(){
+  if(!$('a_sf'))return;
+  const i=sfInputForm(),r=sfRel(i),sh=(id,on)=>{const e=$(id);if(e)e.closest('label,div.sfw').style.display=on?'':'none';};
+  sh('a_vst',r.vst);sh('a_vpriv',r.vpriv);sh('a_gzu',r.gzu);sh('a_nw',!!r.nw);
+  if(r.nw&&$('a_nwl'))$('a_nwl').textContent=r.nw;
+  $('a_sf').innerHTML=sfHtml(sfPruef(i));
+}
+function sfLive(e){if(document.getElementById('a_sf')&&e.target&&/^(a_|i_)/.test(e.target.id||''))ankaufSF();}
+document.addEventListener('input',sfLive);document.addEventListener('change',sfLive);
+function sfInputVeh(v){
+  const d=S.docs.find(x=>x.id===v.ankaufDoc),s=(d&&d.seller)||{},n=v.nach||{};
+  return{m:v.modus||(d&&d.modus)||'ankauf',typ:s.typ||'',name:s.name,strasse:s.strasse,plz:s.plz,ort:s.ort,ustid:s.ustid,land:s.land,steuer:d?d.steuer:(v.steuer==='regel'?'regel':'keine'),vst:n.vst||'offen',vpriv:!!n.vpriv,gzu:!!n.gzu,nw:!!n.nw,ident:!!((d&&d.ident&&d.ident.nr)||s.ausweis),noDoc:!d};
+}
+function sfBlock(v){
+  const i=sfInputVeh(v),res=sfPruef(i),r=sfRel(i);
+  const edit=i.noDoc?'':`<div class="g" style="margin-top:6px">${r.vst?SEL('d_vst','Verkäufer-Status (Unternehmer ohne USt)',SF_VST,i.vst):''}${r.vpriv?CB('d_vpriv','Erklärung „Privatperson, kein Unternehmer“ liegt vor',i.vpriv):''}${r.gzu?CB('d_gzu','Unternehmer hat der Gutschrift zugestimmt',i.gzu):''}${r.nw?CB('d_nw',esc(r.nw),i.nw):''}</div>`;
+  return `<div style="margin:10px 0"><h3 style="margin:0 0 4px">Steuerfall-Prüfung</h3>${sfHtml(res)}${edit}${edit?'<div class="hint">Haken und Auswahl mit „Speichern“ unten übernehmen. Diese Angaben sind nur intern und erscheinen nicht auf Belegen.</div>':''}</div>`;
+}
+function sfSaveDetail(v){
+  if(!$('d_vst')&&!$('d_vpriv')&&!$('d_gzu')&&!$('d_nw'))return;
+  const ck=id=>!!($(id)&&$(id).checked);
+  v.nach={vst:$('d_vst')?val('d_vst'):'',vpriv:ck('d_vpriv'),gzu:ck('d_gzu'),nw:ck('d_nw')};
+}
+function sfHomeCard(){
+  const l=VF().filter(aktiv).map(v=>({v,res:sfPruef(sfInputVeh(v))})).map(x=>({...x,l:sfLvl(x.res)})).filter(x=>x.l!=='o');
+  if(!l.length)return '';
+  return `<div class="card"><h2>Steuerfall-Prüfung (${l.length})</h2>${l.map(x=>{const n=x.res.items.filter(y=>y.l!=='o');return `<div style="margin:6px 0">${sfTag(x.l)} <b>${esc(vName(x.v))}</b> · ${esc(x.res.fall)}<div class="hint" style="margin:2px 0 0">${esc(n[0].t)}${n.length>1?' (+'+(n.length-1)+' weitere)':''}</div><button class="b s sm" onclick="detailId='${x.v.id}';go('bestand')">Öffnen</button></div>`;}).join('')}</div>`;
+}
 // ---------- Exposé (PDF) ----------
 async function exposeDruck(id){
   const v=S.vehicles.find(x=>x.id===id);if(!v)return;
@@ -1262,6 +1363,7 @@ function vehDetail(){
   <h2>${esc(vName(v))} <span class="tag">${v.status}</span></h2>
   <div class="hint">${v.nr} · ${esc(v.art||'')} · FIN ${esc(v.fin)} · EZ ${dt(v.ez)} · ${esc(v.km)} km · Standzeit ${vDays(v)} Tage · Besteuerung: ${v.steuer==='regel'?'Regel':'Differenz § 25a'}</div>
   ${preisBlock(v)}
+  ${sfBlock(v)}
   <h3>Preis und Status</h3><div class="g">${F('d_lp','Listenpreis brutto (Verkaufsziel)',v.lp||'','number','step="0.01"')}
   ${aktiv(v)?SEL('d_st','Status',[['Bestand','Im Bestand'],['Reserviert','Reserviert']],v.status):''}${F('d_note','Notiz',v.note||'')}</div><label style="margin-top:8px">Beschreibung für das Exposé (öffentlich: Ausstattung, Zustand; keine internen Notizen)<textarea id="d_expo">${esc(v.expo||'')}</textarea></label>
   <div class="row"><button class="b sm" onclick="saveDetail('${v.id}')">Speichern</button>${aktiv(v)?`<button class="b s sm" onclick="verkaufFuer('${v.id}')">Verkaufen</button>`:''}<button class="b s sm" onclick="exposeDruck('${v.id}')">Exposé (PDF)</button></div>
@@ -1288,7 +1390,7 @@ function vehDetail(){
 }
 function saveDetail(id){
   const v=S.vehicles.find(x=>x.id===id);if(!v)return;
-  v.lp=parseFloat(val('d_lp'))||0;v.note=val('d_note');if($('d_expo'))v.expo=val('d_expo');if($('d_st'))v.status=val('d_st');
+  v.lp=parseFloat(val('d_lp'))||0;v.note=val('d_note');if($('d_expo'))v.expo=val('d_expo');if($('d_st'))v.status=val('d_st');sfSaveDetail(v);
   save();render();
 }
 function addKosten(id){
