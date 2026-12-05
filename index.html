@@ -58,7 +58,7 @@ header{padding-left:max(16px,calc((100vw - 1000px)/2 + 16px));padding-right:max(
 <header><h1 id="h1">Autohaus Jung</h1>
 <div id="firmsw"></div><nav id="nav"></nav><span id="sychip" onclick="go('einst')"></span></header>
 <main id="main"></main>
-<div id="overlay"><div class="bar"><button class="b" onclick="window.print()">Drucken / als PDF speichern</button><button class="b s" onclick="signUI()">Am Bildschirm unterschreiben</button><button class="b s" onclick="closeDoc()">Schließen</button></div><div id="docs"></div></div>
+<div id="overlay"><div class="bar"><button class="b" onclick="window.print()">Drucken / als PDF speichern</button><button class="b s" onclick="signUI()">Am Bildschirm unterschreiben</button><button class="b s" id="docmailbtn" style="display:none" onclick="docMail()">Per E-Mail senden</button><button class="b s" onclick="closeDoc()">Schließen</button></div><div id="docs"></div></div>
 <datalist id="laender"><option>Deutschland</option><option>Belgien</option><option>Bulgarien</option><option>Dänemark</option><option>Estland</option><option>Finnland</option><option>Frankreich</option><option>Griechenland</option><option>Irland</option><option>Italien</option><option>Kroatien</option><option>Lettland</option><option>Litauen</option><option>Luxemburg</option><option>Malta</option><option>Niederlande</option><option>Österreich</option><option>Polen</option><option>Portugal</option><option>Rumänien</option><option>Schweden</option><option>Slowakei</option><option>Slowenien</option><option>Spanien</option><option>Tschechien</option><option>Ungarn</option><option>Zypern</option><option>Schweiz</option><option>Vereinigtes Königreich</option><option>Norwegen</option><option>Albanien</option><option>Bosnien und Herzegowina</option><option>Serbien</option><option>Nordmazedonien</option><option>Montenegro</option><option>Kosovo</option><option>Marokko</option><option>Tunesien</option><option>Ghana</option><option>Nigeria</option></datalist>
 
 <script>
@@ -461,7 +461,7 @@ function akteScan(vehId){
 // ---------- Anzeige von Belegen, Unterschrift am Bildschirm ----------
 let curDoc=null,curRender=null;
 const curHtml=()=>withFirm(fidOf(curDoc),curRender);
-function showDoc(key,fn){curDoc=key;curRender=fn;$('docs').innerHTML=curHtml();applySigs();$('overlay').style.display='block';window.scrollTo(0,0);}
+function showDoc(key,fn){const mb=$('docmailbtn');if(mb)mb.style.display=(window.hausMail&&hausMail.send)?'':'none';curDoc=key;curRender=fn;$('docs').innerHTML=curHtml();applySigs();$('overlay').style.display='block';window.scrollTo(0,0);}
 function applySigs(){
   if(!curDoc)return;
   document.querySelectorAll('#docs .sign > div').forEach((el,i)=>{const g=S.sigs[curDoc+'#'+i];if(g)el.insertAdjacentHTML('afterbegin','<img src="'+g.img+'" alt="" style="display:block;max-height:60px;margin-bottom:2px">');});
@@ -596,6 +596,7 @@ function antwortWA(id){
 function antwortMail(id){
   const it=postData.li.find(x=>x.id===id);if(!it||!it.anfrage)return;
   const txt=$('ant_'+pid(id,0)).value,sub='Re: '+(it.subject||'Ihre Anfrage').replace(/^(re|aw):\s*/i,'');
+  if(hausMail.send){mailDlg({fid:it.fid||S.cur||'j',to:it.anfrage.email||'',subject:sub,body:txt});return;}
   hausMail.compose('mailto:'+encodeURIComponent(it.anfrage.email||'')+'?subject='+encodeURIComponent(sub)+'&body='+encodeURIComponent(txt));
 }
 function anfrageCard(it){
@@ -715,10 +716,51 @@ function kunden(){
   return `<div class="card"><h2>Kontakte</h2><table><tr><th>Name</th><th>Art</th><th>Ort</th><th>Telefon</th><th>E-Mail</th><th></th></tr>
   ${S.contacts.map(c=>`<tr><td>${esc(c.name)}</td><td>${c.typ==='privat'?'Privat':'Unternehmer'}</td><td>${esc(c.plz)} ${esc(c.ort)}</td><td>${esc(c.tel)}</td><td>${c.email?esc(c.email):'<span class="hint">fehlt</span>'}</td><td style="white-space:nowrap">${c.email?`<button class="b sm" onclick="kontaktMail('${c.id}')">E-Mail schreiben</button> `:''}<button class="b s sm" onclick="kundeHist='${c.id}';render()">${c.email?'Historie / Daten':'E-Mail eintragen'}</button> <button class="b s sm" onclick="delContact('${c.id}')">Löschen</button></td></tr>`).join('')||'<tr><td colspan="6">Noch keine Kontakte. Sie entstehen automatisch bei Ankauf und Verkauf.</td></tr>'}</table></div>`;
 }
+// ---------- E-Mail direkt absenden (nur Mac/Windows-App) ----------
+function mailDlg(o){
+  let m=$('mlm');if(!m){m=document.createElement('div');m.id='mlm';m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100;display:flex;align-items:center;justify-content:center;padding:16px';document.body.appendChild(m);}
+  m.style.display='flex';m._o=o;
+  const f=firm(o.fid)||S.settings;
+  m.innerHTML=`<div class="card" style="max-width:680px;width:100%;margin:0;max-height:92vh;overflow:auto"><h2>E-Mail senden</h2>
+  <div class="hint">Absender: ${esc(f.firma||'')} (${esc(o.fid==='g'?'Postfach Gutenberg':'Postfach Jung')})</div>
+  ${o.att&&o.att.length?`<div class="hint">Anhang: ${o.att.map(a=>esc(a.name)).join(', ')} (wird mitgesendet)</div>`:''}
+  <div class="g">${F('ml_to','An',o.to||'')}${F('ml_sub','Betreff',o.subject||'')}</div>
+  <label style="margin-top:8px">Text<textarea id="ml_txt" style="min-height:220px">${esc(o.body||'')}</textarea></label>
+  <div class="hint" id="ml_msg">Die Mail wird erst gesendet, wenn Sie auf „Absenden“ klicken.</div>
+  <div class="row"><button class="b" id="ml_go" onclick="mailSend()">Absenden</button><button class="b s" onclick="mailOut()">Im Mailprogramm öffnen</button><button class="b s" onclick="$('mlm').style.display='none'">Abbrechen</button></div></div>`;
+}
+
+async function docMail(){
+  if(!curDoc||!window.hausMail||!hausMail.send)return;
+  const d=S.docs.find(x=>x.id===curDoc),isEx=String(curDoc).startsWith('EX'),v=isEx?S.vehicles.find(x=>x.id===String(curDoc).slice(2)):null;
+  const f=d?(d.fid||'j'):(v?(v.efid||'j'):(S.cur||'j')),fm=firm(f)||S.settings,p=d?(d.buyer||d.seller||{}):{};
+  const r=await hausMail.pdfPage();
+  if(!r||!r.ok){alert('Das PDF konnte nicht erstellt werden: '+((r&&r.error)||'unbekannt'));return;}
+  const tn=d?(typeof tnOf==='function'?tnOf(d):d.type):(isEx?'Exposé':'Dokument'),nm=d?d.no:(v?v.nr:'Dokument');
+  const gr='Guten Tag'+(p.typ==='privat'&&p.name?' '+p.name:'')+',\n\n';
+  const sig='\n\nMit freundlichen Grüßen\n'+(fm.firma||'')+'\n'+(fm.tel?'Tel. '+fm.tel+'\n':'')+(fm.email||'');
+  const body=d&&d.type==='rechnung'?gr+'anbei erhalten Sie die Rechnung '+d.no+' zu Ihrem Fahrzeug ('+vName(d.veh)+').'+sig
+    :d&&d.type==='kaufvertrag'?gr+'anbei erhalten Sie den Kaufvertrag '+d.no+' zu Ihrem Fahrzeug ('+vName(d.veh)+'). Bitte prüfen Sie ihn in Ruhe.'+sig
+    :gr+'anbei erhalten Sie '+(isEx&&v?'das Exposé zum '+vName(v):'das Dokument '+nm)+'.'+sig;
+  mailDlg({fid:f,to:p.email||'',subject:tn+' '+nm+(v?' '+vName(v):''),body,att:[{name:(String(nm).replace(/[^\w.-]+/g,'_')||'Dokument')+'.pdf',data:r.data}]});
+}
+function mailOut(){const to=val('ml_to'),u='mailto:'+encodeURIComponent(to)+'?subject='+encodeURIComponent(val('ml_sub'))+'&body='+encodeURIComponent($('ml_txt').value);if(window.hausMail&&hausMail.compose)hausMail.compose(u);else location.href=u;}
+async function mailSend(){
+  const m=$('mlm'),o=m._o,to=val('ml_to'),sub=val('ml_sub'),txt=$('ml_txt').value;
+  if(!to||!sub||!txt.trim()){alert('Bitte Empfänger, Betreff und Text ausfüllen.');return;}
+  if(!confirm('E-Mail jetzt an '+to+' senden'+(o.att&&o.att.length?' (mit '+o.att.length+' PDF-Anhang)':'')+'?'))return;
+  $('ml_go').disabled=true;$('ml_msg').textContent='Wird gesendet …';
+  try{
+    const r=await hausMail.send({fid:o.fid,to,subject:sub,text:txt,fromName:(firm(o.fid)||S.settings).firma||'',attachments:o.att||[]});
+    if(r&&r.ok){m.style.display='none';alert('Gesendet an '+to+'.');if(o.after)o.after();}
+    else{$('ml_msg').textContent='Senden fehlgeschlagen: '+((r&&r.error)||'unbekannter Fehler');$('ml_go').disabled=false;}
+  }catch(e){$('ml_msg').textContent='Senden fehlgeschlagen: '+e.message;$('ml_go').disabled=false;}
+}
 function kontaktMail(id){
   const c=S.contacts.find(x=>x.id===id);if(!c||!c.email){alert('Bitte zuerst eine E-Mail-Adresse eintragen.');return;}
   const f=(typeof firm==='function'?firm(S.cur||'j'):S.settings)||S.settings;
   const body='Guten Tag'+(c.typ==='privat'&&c.name?' '+c.name:'')+',\n\n\n\nMit freundlichen Grüßen\n'+(f.firma||'')+'\n'+(f.tel?'Tel. '+f.tel+'\n':'')+(f.email||'');
+  if(window.hausMail&&hausMail.send){mailDlg({fid:S.cur||'j',to:c.email,subject:'',body});return;}
   const url='mailto:'+encodeURIComponent(c.email)+'?body='+encodeURIComponent(body);
   if(window.hausMail&&hausMail.compose)hausMail.compose(url);else window.location.href=url;
 }
