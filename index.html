@@ -132,6 +132,10 @@ function vStart(v){const a=S.docs.find(d=>d.id===v.ankaufDoc);return a?a.date:to
 function vEnde(v){if(v.status==='Verkauft'&&v.verkaufDoc){const r=S.docs.find(d=>d.id===v.verkaufDoc);if(r)return r.date;}return today();}
 const vDays=v=>daysBetween(vStart(v),vEnde(v));
 const vKosten=v=>(v.kosten||[]).reduce((a,k)=>a+(+k.betrag||0),0);
+let PM=localStorage.getItem('aj_pm')||'brutto';
+const ekV=v=>{const e=+v.ek||0;return(PM==='netto'&&v.steuer==='regel'&&!v.ekNetto)?e/1.19:e;};
+const ekLbl=v=>v.steuer==='regel'?(v.ekNetto?' (netto, inkl. Zoll)':(PM==='netto'?' (netto, ohne 19 % MwSt)':' (brutto, inkl. 19 % MwSt)')):' (Differenzbesteuerung, keine Vorsteuer)';
+function setPM(x){PM=x;localStorage.setItem('aj_pm',x);render();}
 function profit(v,preis,steuer){
   const ek=+v.ek||0,k=vKosten(v);
   if(steuer==='ausfuhr'||steuer==='igl'){const ekn=(v.steuer==='regel'&&!v.ekNetto)?ek/1.19:ek;return{steuer:0,gewinn:preis-ekn-k};}
@@ -270,7 +274,7 @@ if(window.hausMail){setTimeout(()=>{hausMail.poll().then(()=>{postData=null;post
 // ---------- Übersicht ----------
 function home(){
   const akt=S.vehicles.filter(aktiv);
-  const sum=akt.reduce((a,v)=>a+(+v.ek||0),0);
+  const sum=akt.reduce((a,v)=>a+ekV(v),0);
   const avg=akt.length?Math.round(akt.reduce((a,v)=>a+vDays(v),0)/akt.length):0;
   const lang=akt.filter(v=>vDays(v)>60).sort((a,b)=>vDays(b)-vDays(a));
   const rows=verkaufsRows(today().slice(0,7));
@@ -284,7 +288,7 @@ function home(){
   <div class="kpi"><b>${eur(gew)}</b><span>Gewinn diesen Monat</span></div>
   <div class="kpi"><b>${eur(offenSum)}</b><span>Offene Rechnungen</span></div></div>
   ${wv.length?`<div class="card"><h2>Wiedervorlagen fällig (${wv.length})</h2>${wv.map(x=>`<div>${dt(x.wv)} · ${esc(x.name)} ${esc(x.tel)} ${esc(x.note)}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('leads')">Zu den Interessenten</button></div></div>`:''}
-  ${lang.length?`<div class="card"><h2>Lange Standzeit (über 60 Tage)</h2>${lang.map(v=>`<div>${esc(vName(v))}: ${vDays(v)} Tage, EK ${eur(v.ek)}${v.lp?', Listenpreis '+eur(v.lp):''}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('bestand')">Zum Bestand</button></div></div>`:''}
+  ${lang.length?`<div class="card"><h2>Lange Standzeit (über 60 Tage)</h2>${lang.map(v=>`<div>${esc(vName(v))}: ${vDays(v)} Tage, EK ${eur(ekV(v))}${v.lp?', Listenpreis '+eur(v.lp):''}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('bestand')">Zum Bestand</button></div></div>`:''}
   ${(()=>{const u=mahnRows().filter(x=>x.tage>0),rv=S.vehicles.filter(v=>v.status==='Reserviert'&&v.resBis&&v.resBis<today());return (u.length?`<div class="card"><h2>Überfällige Rechnungen (${u.length})</h2>${u.map(x=>`<div>${x.d.no} · ${esc(x.d.buyer.name)} · ${eur(x.offen)} · ${x.tage} Tage überfällig</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('belege')">Zum Mahnwesen</button></div></div>`:'')+(rv.length?`<div class="card"><h2>Reservierung abgelaufen (${rv.length})</h2>${rv.map(v=>`<div>${esc(vName(v))} · bis ${dt(v.resBis)}</div>`).join('')}<div class="row"><button class="b s sm" onclick="go('bestand')">Zum Bestand</button></div></div>`:'');})()}
   <div class="card"><h2>Ablauf</h2><ol><li><b>Ankauf:</b> Verkäufer und Fahrzeug erfassen. Das Programm erstellt die Gutschrift und legt das Fahrzeug im Bestand an.</li>
   <li><b>Bestand:</b> Kosten und Listenpreis pflegen, Marge und Standzeit im Blick behalten.</li>
@@ -587,7 +591,7 @@ function verkauf(){
 function vehChanged(){const v=S.vehicles.find(x=>x.id===val('s_veh'));if(v&&$('s_firma'))$('s_firma').value=v.efid||'j';if(v&&$('s_steuer'))$('s_steuer').value=v.steuer;verkaufUpd();}
 function verkaufUpd(){
   const v=S.vehicles.find(x=>x.id===val('s_veh'));
-  $('s_vinfo').textContent=v?`EK ${eur(v.ek)} · Kosten ${eur(vKosten(v))}${v.lp?' · Listenpreis '+eur(v.lp):''} · ${v.km||'?'} km · EZ ${dt(v.ez)} · Standard-Besteuerung: ${v.steuer==='regel'?'Regel':'Differenz'}`:'';
+  $('s_vinfo').textContent=v?`EK ${eur(ekV(v))} · Kosten ${eur(vKosten(v))}${v.lp?' · Listenpreis '+eur(v.lp):''} · ${v.km||'?'} km · EZ ${dt(v.ez)} · Standard-Besteuerung: ${v.steuer==='regel'?'Regel':'Differenz'}`:'';
   if(v&&v.resDoc){const rd=S.docs.find(x=>x.id===v.resDoc);if(rd){$('s_vinfo').textContent+=` · Reserviert für ${rd.buyer.name} bis ${dt(v.resBis)}${rd.anz?', Anzahlung '+eur(rd.anz):''}`;const sa=$('s_anz');if(sa&&sa.dataset.rv!==v.id){sa.dataset.rv=v.id;if(!(+sa.value))sa.value=rd.anz||0;}if($('k_name')&&!$('k_name').value&&$('k_name').dataset.rv!==v.id){$('k_name').dataset.rv=v.id;const c=S.contacts.find(x=>x.name===rd.buyer.name);if(c)fillContact('k_',c.id);}}}
   if(v&&v.lp){const pp=$('s_preis');if(!pp.value||pp.dataset.auto==='1'){pp.value=v.lp;pp.dataset.auto='1';}}
   const st=val('s_steuer'),ex=st==='ausfuhr'||st==='igl';
@@ -649,14 +653,15 @@ function bFiltered(){
   return S.vehicles.filter(v=>(bFilter==='alle'||(bFilter==='aktiv'?aktiv(v):v.status===bFilter))&&(!q||(vName(v)+' '+v.fin+' '+v.nr+' '+v.kz).toLowerCase().includes(q)));
 }
 function bTable(l){
-  return `<table><tr><th>Nr.</th><th>Fahrzeug</th><th>km</th><th>Tage</th><th>EK</th><th>Kosten</th><th>Listenpreis</th><th>Status</th><th></th></tr>
-  ${l.map(v=>`<tr><td>${v.nr}</td><td>${esc(vName(v))}</td><td>${esc(v.km)}</td><td style="${aktiv(v)&&vDays(v)>60?'color:var(--wa);font-weight:600':''}">${vDays(v)}</td><td>${eur(v.ek)}</td><td>${eur(vKosten(v))}</td><td>${v.lp?eur(v.lp):''}</td><td><span class="tag">${v.status}</span></td><td><button class="b s sm" onclick="detailId='${v.id}';render()">Details</button></td></tr>`).join('')||'<tr><td colspan="9">Keine Fahrzeuge.</td></tr>'}</table>`;
+  return `<table><tr><th>Nr.</th><th>Fahrzeug</th><th>km</th><th>Tage</th><th>EK ${PM==='netto'?'netto':'brutto'}</th><th>Kosten</th><th>Listenpreis</th><th>Status</th><th></th></tr>
+  ${l.map(v=>`<tr><td>${v.nr}</td><td>${esc(vName(v))}</td><td>${esc(v.km)}</td><td style="${aktiv(v)&&vDays(v)>60?'color:var(--wa);font-weight:600':''}">${vDays(v)}</td><td>${eur(ekV(v))}</td><td>${eur(vKosten(v))}</td><td>${v.lp?eur(v.lp):''}</td><td><span class="tag">${v.status}</span></td><td><button class="b s sm" onclick="detailId='${v.id}';render()">Details</button></td></tr>`).join('')||'<tr><td colspan="9">Keine Fahrzeuge.</td></tr>'}</table>`;
 }
 function bRefresh(){$('b_list').innerHTML=bTable(bFiltered());}
 function bestand(){
   if(detailId)return vehDetail();
   return `<div class="card"><h2>Fahrzeugbestand</h2><div class="g" style="margin-bottom:10px">
   <label>Suche<input value="${esc(bQuery)}" oninput="bQuery=this.value;bRefresh()" placeholder="Marke, Modell, FIN, Kennzeichen"></label>
+  <label>Preise<select onchange="setPM(this.value)"><option value="brutto" ${PM==='brutto'?'selected':''}>Brutto (mit MwSt)</option><option value="netto" ${PM==='netto'?'selected':''}>Netto (ohne MwSt)</option></select></label>
   <label>Anzeige<select onchange="bFilter=this.value;render()">${[['aktiv','Im Bestand'],['Verkauft','Verkauft'],['Storniert','Storniert'],['alle','Alle']].map(([a,b])=>`<option value="${a}" ${a===bFilter?'selected':''}>${b}</option>`).join('')}</select></label></div>
   <div id="b_list">${bTable(bFiltered())}</div>
   <div class="row"><button class="b s sm" onclick="exportBestandCSV()">Bestand als CSV</button><button class="b s sm" onclick="exportBoerseCSV()">Börsen-CSV (zum Inserieren)</button></div></div>`;
@@ -681,7 +686,7 @@ function vehDetail(){
   <div class="g">${SEL('ak_kind','Art',[['Foto','Foto'],['Fahrzeugschein','Fahrzeugschein / Zulassung'],['Ausweis','Ausweis (nur mit Einwilligung)'],['Rechnung','Rechnung / Zollbescheid'],['Gutachten','Gutachten / HU-Bericht'],['Dokument','Sonstiges Dokument']],'Foto')}<label>Dateien<input type="file" id="ak_file" multiple accept="image/*,application/pdf"></label></div>
   <div class="row"><button class="b s sm" onclick="akteAdd('${v.id}')">Dateien speichern</button></div>
   <div class="hint">Die Dateien liegen im Browser dieses Rechners (nicht in der Cloud) und sind in der Sicherung enthalten. Fotos werden verkleinert, PDFs bis 10 MB.</div>
-  <h3>Kalkulation</h3><table class="k2"><tr><td>Einkaufspreis${v.ekNetto?' (netto, inkl. Zoll)':''}</td><td>${eur(v.ek)}</td></tr><tr><td>Kosten</td><td>${eur(k)}</td></tr><tr><td>Gesamtkosten</td><td>${eur((+v.ek||0)+k)}</td></tr>
+  <h3>Kalkulation</h3><table class="k2"><tr><td>Einkaufspreis${ekLbl(v)}</td><td>${eur(ekV(v))}</td></tr><tr><td>Kosten</td><td>${eur(k)}</td></tr><tr><td>Gesamtkosten</td><td>${eur(ekV(v)+k)}</td></tr>
   ${pr?`<tr><td>Listenpreis</td><td>${eur(lp)}</td></tr><tr><td>Steuer bei Verkauf zum Listenpreis ${v.steuer==='regel'?'(19 % USt)':'(Differenzsteuer § 25a)'}</td><td>${eur(pr.steuer)}</td></tr><tr><td><b>Erwarteter Gewinn</b></td><td><b>${eur(pr.gewinn)}</b></td></tr>`:'<tr><td colspan="2" class="hint">Listenpreis eintragen, dann erscheint die erwartete Marge.</td></tr>'}</table>
   <p class="hint">Bei Differenzbesteuerung mindern nachträgliche Kosten üblicherweise nicht die Steuerbemessung (Verkaufspreis minus Einkaufspreis), sondern nur Ihren Gewinn.</p></div>`;
 }
