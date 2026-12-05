@@ -1338,7 +1338,7 @@ function bestand(){
   <label>Preise<select onchange="setPM(this.value)"><option value="brutto" ${PM==='brutto'?'selected':''}>Brutto (mit MwSt)</option><option value="netto" ${PM==='netto'?'selected':''}>Netto (ohne MwSt)</option></select></label>
   <label>Anzeige<select onchange="bFilter=this.value;render()">${[['aktiv','Im Bestand'],['Verkauft','Verkauft'],['Storniert','Storniert'],['alle','Alle']].map(([a,b])=>`<option value="${a}" ${a===bFilter?'selected':''}>${b}</option>`).join('')}</select></label></div>
   <div id="b_list">${bTable(bFiltered())}</div>
-  <div class="row"><button class="b s sm" onclick="exportBestandCSV()">Bestand als CSV</button><button class="b s sm" onclick="exportBoerseCSV()">Börsen-CSV (zum Inserieren)</button></div></div>`;
+  <div class="row"><button class="b s sm" onclick="exportBestandCSV()">Bestand als CSV</button><button class="b s sm" onclick="exportBoerseCSV()">Börsen-CSV (zum Inserieren)</button><button class="b s sm" onclick="exportMobileZip()">Export mobile.de / AutoScout24 (CSV + Bilder)</button></div></div>`;
 }
 function nachtragen(id){
   const v=S.vehicles.find(x=>x.id===id);if(!v)return;
@@ -1365,7 +1365,7 @@ function vehDetail(){
   ${preisBlock(v)}
   ${sfBlock(v)}
   <h3>Preis und Status</h3><div class="g">${F('d_lp','Listenpreis brutto (Verkaufsziel)',v.lp||'','number','step="0.01"')}
-  ${aktiv(v)?SEL('d_st','Status',[['Bestand','Im Bestand'],['Reserviert','Reserviert']],v.status):''}${F('d_note','Notiz',v.note||'')}</div><label style="margin-top:8px">Beschreibung für das Exposé (öffentlich: Ausstattung, Zustand; keine internen Notizen)<textarea id="d_expo">${esc(v.expo||'')}</textarea></label>
+  ${aktiv(v)?SEL('d_st','Status',[['Bestand','Im Bestand'],['Reserviert','Reserviert']],v.status):''}${F('d_note','Notiz',v.note||'')}${v.art==='PKW'||!v.art?SEL('d_kat','Aufbau (für den Börsen-Export)',KAT_CAR,v.kat||''):''}</div><label style="margin-top:8px">Beschreibung für das Exposé (öffentlich: Ausstattung, Zustand; keine internen Notizen)<textarea id="d_expo">${esc(v.expo||'')}</textarea></label>
   <div class="row"><button class="b sm" onclick="saveDetail('${v.id}')">Speichern</button>${aktiv(v)?`<button class="b s sm" onclick="verkaufFuer('${v.id}')">Verkaufen</button>`:''}<button class="b s sm" onclick="exposeDruck('${v.id}')">Exposé (PDF)</button></div>
   ${vehAktionen(v)}
   <h3>Fahrzeugdaten nachtragen</h3>
@@ -1390,7 +1390,7 @@ function vehDetail(){
 }
 function saveDetail(id){
   const v=S.vehicles.find(x=>x.id===id);if(!v)return;
-  v.lp=parseFloat(val('d_lp'))||0;v.note=val('d_note');if($('d_expo'))v.expo=val('d_expo');if($('d_st'))v.status=val('d_st');sfSaveDetail(v);
+  v.lp=parseFloat(val('d_lp'))||0;v.note=val('d_note');if($('d_expo'))v.expo=val('d_expo');if($('d_st'))v.status=val('d_st');if($('d_kat'))v.kat=val('d_kat');sfSaveDetail(v);
   save();render();
 }
 function addKosten(id){
@@ -1560,13 +1560,14 @@ function vehMarketing(v){
   return `<h3>Inserat und Preisschild</h3><div class="row" style="margin-top:0"><button class="b s sm" onclick="inseratZeigen('${v.id}')">Inserattext erstellen</button><button class="b s sm" onclick="preisschild('${v.id}')">Preisschild drucken</button></div>
   <div id="ins_box" style="display:none"><textarea id="ins_txt" style="min-height:220px"></textarea><div class="row"><button class="b s sm" onclick="navigator.clipboard.writeText($('ins_txt').value).then(()=>alert('Kopiert.'))">Text kopieren</button></div></div>`;
 }
+const huMM=(x,sep)=>{x=String(x||'');let m=x.match(/^(\d{4})-(\d{2})/);if(m)return m[2]+sep+m[1];m=x.match(/^(\d{1,2})[\/.](\d{4})$/);return m?m[1].padStart(2,'0')+sep+m[2]:'';};
 function inseratText(v){
   const my=x=>x?x.slice(5,7)+'/'+x.slice(0,4):'',ps=v.kw?Math.round(v.kw*1.35962):0;
   const st=v.steuer==='regel'?'inkl. 19 % MwSt.':'Differenzbesteuert nach § 25a UStG, MwSt. nicht ausweisbar';
   return [`${v.marke} ${v.modell}`.trim(),'',
     [v.ez&&'Erstzulassung '+my(v.ez),v.km&&Number(v.km).toLocaleString('de-DE')+' km',v.kw&&`${v.kw} kW (${ps} PS)`,v.kraft,v.farbe].filter(Boolean).join(' · '),
-    v.hu?'HU/AU: bis '+my(v.hu):'',v.vb?'Vorbesitzer: '+v.vb:'',v.keys?'Schlüssel: '+v.keys:'',v.unfall||'',
-    v.bem?'\nAusstattung / Hinweise:\n'+v.bem:'','',
+    huMM(v.hu,'/')?'HU/AU: bis '+huMM(v.hu,'/'):'',v.vb?'Vorbesitzer: '+v.vb:'',v.keys?'Schlüssel: '+v.keys:'',v.unfall||'',
+    v.expo?'\nAusstattung / Hinweise:\n'+v.expo:'','',
     v.lp?`Preis: ${eur(v.lp)} (${st})`:'Preis auf Anfrage',
     'Gebrauchtfahrzeug. Fahrzeug-Ident-Nr.: '+(v.fin||''),'',
     `${firm(v.efid).firma}, ${firm(v.efid).strasse}, ${firm(v.efid).plz} ${firm(v.efid).ort}`,`Tel. ${firm(v.efid).tel} · ${firm(v.efid).email}`].filter((x,i,a)=>x!==''||a[i-1]!=='').join('\n');
@@ -1582,6 +1583,67 @@ function preisschild(id){
   <div style="font-size:14px">${v.steuer==='regel'?'Endpreis inkl. 19 % MwSt.':'Endpreis, differenzbesteuert nach § 25a UStG, MwSt. nicht ausweisbar'}</div>
   <table class="k" style="margin:30px auto;width:80%;font-size:16px;text-align:left"><tr><td>Erstzulassung</td><td>${my(v.ez)}</td></tr><tr><td>Kilometerstand</td><td>${Number(v.km||0).toLocaleString('de-DE')} km</td></tr><tr><td>Leistung</td><td>${v.kw?v.kw+' kW ('+Math.round(v.kw*1.35962)+' PS)':''}</td></tr><tr><td>Kraftstoff</td><td>${esc(v.kraft)}</td></tr><tr><td>Farbe</td><td>${esc(v.farbe)}</td></tr><tr><td>HU/AU bis</td><td>${my(v.hu)}</td></tr><tr><td>Vorbesitzer</td><td>${esc(v.vb)}</td></tr></table>
   <div class="small">FIN ${esc(v.fin)} · ${esc(v.nr)}</div><p style="margin-top:40px"><b>${esc(S.settings.firma)}</b><br>${esc(S.settings.strasse)}, ${esc(S.settings.plz)} ${esc(S.settings.ort)} · Tel. ${esc(S.settings.tel)}</p></div>`);
+}
+// ---------- Börsen-Export im mobile.de-Format (CSV + ZIP mit Bildern; AutoScout24 akzeptiert den Typ „mobile.de“) ----------
+const KAT_CAR=[['','– bitte wählen –'],['Car.Limousine','Limousine'],['Car.EstateCar','Kombi'],['Car.SmallCar','Kleinwagen'],['Car.Cabrio','Cabrio / Roadster'],['Car.OffRoad','SUV / Geländewagen / Pickup'],['Car.SportsCar','Sportwagen / Coupé'],['Car.Van','Van / Minibus'],['Car.OtherCar','Sonstiger Pkw']];
+const _crcT=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+const crc32=b=>{let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=_crcT[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0;};
+function zipStore(files){ // files: [{name,data:Uint8Array}] ohne Kompression
+  const enc=new TextEncoder(),parts=[],cen=[];let off=0;
+  const u16=n=>[n&255,(n>>>8)&255],u32=n=>[n&255,(n>>>8)&255,(n>>>16)&255,(n>>>24)&255];
+  const d=new Date(),dt=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate(),tm=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1);
+  for(const f of files){
+    const nm=enc.encode(f.name),crc=crc32(f.data),sz=f.data.length;
+    const lh=new Uint8Array([0x50,0x4b,3,4,20,0,0,8,0,0,...u16(tm),...u16(dt),...u32(crc),...u32(sz),...u32(sz),...u16(nm.length),0,0]);
+    parts.push(lh,nm,f.data);
+    cen.push(new Uint8Array([0x50,0x4b,1,2,20,0,20,0,0,8,0,0,...u16(tm),...u16(dt),...u32(crc),...u32(sz),...u32(sz),...u16(nm.length),0,0,0,0,0,0,0,0,0,0,0,0,...u32(off)]),nm);
+    off+=lh.length+nm.length+sz;
+  }
+  const cs=cen.reduce((a,x)=>a+x.length,0);
+  const end=new Uint8Array([0x50,0x4b,5,6,0,0,0,0,...u16(files.length),...u16(files.length),...u32(cs),...u32(off),0,0]);
+  return new Blob([...parts,...cen,end],{type:'application/zip'});
+}
+function toLatin15(s){ // ISO-8859-15
+  const M={'€':0xA4,'Š':0xA6,'š':0xA8,'Ž':0xB4,'ž':0xB8,'Œ':0xBC,'œ':0xBD,'Ÿ':0xBE,'„':0x22,'“':0x22,'”':0x22,'‚':0x27,'‘':0x27,'’':0x27,'–':0x2D,'—':0x2D,'…':0x2E};
+  const bad=new Set([0xA4,0xA6,0xA8,0xB4,0xB8,0xBC,0xBD,0xBE]),out=[];
+  for(const ch of String(s)){let c=ch.codePointAt(0);
+    if(M[ch]!==undefined){if(ch==='…'){out.push(0x2E,0x2E,0x2E);continue;}out.push(M[ch]);}
+    else if(c<256&&!bad.has(c))out.push(c);else out.push(0x3F);}
+  return new Uint8Array(out);
+}
+const b64bytes=u=>{const b=atob(u.split(',')[1]),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a;};
+function mobileRow(v,hasImg){
+  const r=new Array(212).fill(''),my=x=>x?x.slice(5,7)+'.'+x.slice(0,4):'',regel=v.steuer==='regel',txt=s=>String(s||'').replace(/[\r\n]+/g,' | ');
+  const kr={Benzin:'1',Diesel:'2',Hybrid:'7',Elektro:'6',Gas:'3'};
+  const unf=/unfallschaden|reparierter|beschädigt|beschaedigt/i.test(v.unfall||'')&&!/unfallfrei|kein/i.test(v.unfall||'');
+  r[1]=v.nr;r[2]=v.kat;r[3]=v.marke;r[4]=v.modell;r[5]=v.kw||'';r[6]=huMM(v.hu,'.');r[8]=my(v.ez);r[9]=v.km||'';
+  r[10]=(+v.lp>0)?String(Math.round(+v.lp)):'';r[11]=regel?'0':'1';r[14]=v.fin||'';r[15]=unf?'1':'0';r[16]=(v.farbe||'').slice(0,32);
+  r[20]='0';r[21]='0';r[22]='0';r[25]=txt(inseratText(v)).slice(0,3000);r[26]=hasImg?v.nr:'';r[27]='0';r[28]='EUR';r[30]='0';r[50]='0';
+  r[109]=kr[v.kraft]||'0';r[114]=v.hsn||'';r[167]='DE';
+  return r;
+}
+async function exportMobileZip(){
+  const l=VF().filter(v=>v.status==='Bestand');
+  if(!l.length){alert('Keine Fahrzeuge im Bestand.');return;}
+  const nutz=l.filter(v=>v.art&&v.art!=='PKW'),pk=l.filter(v=>!nutz.includes(v)),nokat=pk.filter(v=>!v.kat),nopr=pk.filter(v=>!(+v.lp>0));
+  if(!pk.length){alert('Im Bestand sind nur Transporter oder Nutzfahrzeuge. Für sie sind die Kategorie-Codes der Börse noch nicht geprüft. Bitte diese Fahrzeuge direkt im Händlerportal anlegen.');return;}
+  let msg='Export im mobile.de-Format (zum Hochladen bei AutoScout24 / mobile.de):\n• '+pk.length+' Pkw werden exportiert.';
+  if(nutz.length)msg+='\n• '+nutz.length+' Transporter/Nutzfahrzeug(e) werden NICHT exportiert (Kategorie-Codes ungeprüft): '+nutz.map(vName).join(', ');
+  if(nokat.length)msg+='\n• Ohne Aufbau (Kategorie), wird als „Sonstiger Pkw“ exportiert: '+nokat.map(vName).join(', ');
+  if(nopr.length)msg+='\n• Ohne Listenpreis: '+nopr.map(vName).join(', ');
+  msg+='\n\nFortfahren?';
+  if(!confirm(msg))return;
+  const all=await DB.all().catch(()=>[]),files=[],rows=[];
+  for(const v of pk){
+    const imgs=all.filter(x=>x.vehId===v.id&&x.kind==='Foto'&&x.type&&x.type.startsWith('image/')&&x.data).slice(0,15);
+    imgs.forEach((im,i)=>files.push({name:v.nr+'_'+(i+1)+'.jpg',data:b64bytes(im.data)}));
+    rows.push(mobileRow({...v,kat:v.kat||'Car.OtherCar'},imgs.length>0));
+  }
+  const q=x=>'"'+String(x??'').replace(/"/g,'""')+'"';
+  const csv=rows.map(r=>r.map((x,i)=>/^(2|3|4|14|16|25|26|28|114|167|1)$/.test(String(i))?q(x):x).join(';')).join('\r\n')+'\r\n';
+  files.unshift({name:'bestand.csv',data:toLatin15(csv)});
+  const a=document.createElement('a');a.href=URL.createObjectURL(zipStore(files));a.download='boerse-mobile-format-'+today()+'.zip';a.click();
+  alert('Fertig: '+pk.length+' Fahrzeug(e), '+(files.length-1)+' Bild(er).\n\nHinweis: Marken-/Modellkürzel und das Feld für Differenzbesteuerung sind noch nicht von der Börse bestätigt. Schicke die erste Datei zur Prüfung an daten@autoscout24.de, bevor du sie live nutzt. Der Export ersetzt bei der Börse den ganzen Bestand.');
 }
 function exportBoerseCSV(){
   const l=VF().filter(v=>v.status==='Bestand');
