@@ -686,6 +686,7 @@ function todoItems(){
     if(age>=7&&age<=45)A('g','Nachkontakt zu '+d.buyer.name+' ('+vName(d.veh)+'): Übergabe vor '+age+' Tagen. Kurz nachfragen, ob alles passt.','Erledigt',`todoNk('${d.id}')`);});
   DF().filter(d=>d.type==='kaufvertrag'&&!d.ueg&&d.liefer&&d.liefer<=T&&S.docs.some(x=>x.type==='rechnung'&&x.kvNo===d.no&&!x.storniert)&&S.vehicles.some(v=>v.id===d.veh.id&&v.status==='Verkauft')).forEach(d=>A('g','Übergabeprotokoll zu '+d.no+' ('+d.buyer.name+', '+vName(d.veh)+') ist noch nicht erfasst.','Erfassen',`ugOpen('${d.id}')`));
   DF().filter(d=>d.type==='probefahrt'&&!d.rueck&&d.bis&&d.bis.slice(0,10)<T).forEach(d=>A('g','Probefahrt '+d.no+' ('+d.buyer.name+', '+vName(d.veh)+'): Rückgabe nicht erfasst.','Erfassen',`prOpen('${d.id}')`));
+  DF().filter(d=>d.type==='kaufvertrag').forEach(d=>(d.rekl||[]).filter(x=>!x.erledigt).forEach(x=>{const t=dayDiff(isoD(x.datum),isoD(T));A(t>14||(x.frist&&x.frist<T)?'r':'g','Reklamation zu '+d.no+' ('+d.buyer.name+', '+vName(d.veh)+') ist seit '+t+' Tagen offen'+(x.frist?', Frist '+dt(x.frist):'')+'.','Ansehen',`detailId='${d.veh.id}';go('bestand')`);}));
   return it.sort((a,b)=>(a.l==='r'?0:1)-(b.l==='r'?0:1));
 }
 function todoNk(id){const d=S.docs.find(x=>x.id===id);if(d){d.nk=today();save();render();}}
@@ -1589,11 +1590,46 @@ function nachtragen(id){
   for(const d of docs){d.veh=d.veh||{};for(const c of ch){d.veh[c.k]=c.neu;d.veh.nachtr=(d.veh.nachtr||[]).concat([{datum:dat,feld:c.l,alt:c.alt,neu:c.neu}]);}}
   save();render();alert('Nachgetragen in '+docs.length+' Beleg(en).');
 }
+// ---------- Reklamation und Gewährleistungsfristen ----------
+const isoOk=x=>/^\d{4}-\d\d-\d\d$/.test(x||'');
+function addM(iso,m){const d=new Date(iso+'T12:00:00');d.setMonth(d.getMonth()+m);return d.toISOString().slice(0,10);}
+function rkDates(kv){
+  const u=kv.ueg&&!kv.ueg.skip?(kv.ueg.datum||kv.ueg.gespeichert):(isoOk(kv.liefer)?kv.liefer:'');
+  if(!isoOk(u))return null;
+  const priv=kv.buyer&&kv.buyer.typ==='privat',mon=priv?(kv.gew==='12'?12:24):0;
+  return{ab:u,priv,mon,ende:mon?addM(u,mon):'',blu:priv?addM(u,12):'',echt:!!(kv.ueg&&!kv.ueg.skip)};
+}
+function rkHtml(kv){
+  const r=rkDates(kv);if(!r)return '';const T=today(),l=kv.rekl||[];
+  const st=x=>x<T?'<span class="tag" style="color:var(--bad,#b00020)">abgelaufen</span>':'';
+  return `<div style="margin:8px 0;font-size:13px"><b>${esc(kv.no)}</b> · ${esc(kv.buyer.name)}<br>Frist ab ${r.echt?'Übergabe':'vereinbartem Liefertermin'} ${dt(r.ab)}${r.echt?'':' <span class="hint">(Übergabe noch nicht erfasst)</span>'}<br>${r.priv?`Sachmängelhaftung bis ${dt(r.ende)} ${st(r.ende)} · Beweislastumkehr zugunsten des Käufers bis ${dt(r.blu)} ${st(r.blu)}`:'Gewerblicher Käufer: Haftung nach Vertrag (ggf. ausgeschlossen). Bei Differenzbesteuerung keine Verbraucherrechte.'}</div>
+  ${l.map(x=>`<div style="margin:4px 0;font-size:13px">${x.erledigt?'<span class="tag" style="color:var(--ok)">erledigt '+dt(x.erledigt)+'</span>':'<span class="tag" style="color:var(--wa)">offen seit '+dayDiff(isoD(x.datum),isoD(T))+' Tagen</span>'} ${dt(x.datum)}: ${esc(x.text)}${x.frist?' · Frist '+dt(x.frist):''}${x.erledigt?'':` <button class="b s sm" onclick="rkDone('${kv.id}','${x.id}')">Erledigt</button>`}</div>`).join('')}
+  <div class="row" style="margin-top:6px"><button class="b s sm" onclick="rkOpen('${kv.id}')">Reklamation erfassen</button></div>`;
+}
+function rkOpen(id){
+  const kv=S.docs.find(x=>x.id===id);if(!kv)return;
+  mdl('rkm',`<h2>Reklamation ${esc(kv.no)}</h2><div class="hint">${esc(vName(kv.veh))} · ${esc(kv.buyer.name)}</div>
+  <div class="g">${F('rk_datum','Gemeldet am',today(),'date')}${F('rk_frist','Frist zur Nacherfüllung (optional)','','date')}</div>
+  <label style="margin-top:8px">Beschreibung des Mangels<textarea id="rk_text"></textarea></label>
+  <div class="hint">Mängelrechte laufen nicht über das Programm: Frist setzen, Nacherfüllung schriftlich bestätigen. Bei Streit Rechtsberatung einschalten.</div>
+  <div class="row"><button class="b" onclick="rkSave('${id}')">Speichern</button><button class="b s" onclick="$('rkm').style.display='none'">Schließen</button></div>`);
+}
+function rkSave(id){
+  const kv=S.docs.find(x=>x.id===id);if(!kv)return;const t=$('rk_text').value.trim();
+  if(!t){alert('Bitte den Mangel beschreiben.');return;}
+  (kv.rekl=kv.rekl||[]).push({id:uid(),datum:val('rk_datum')||today(),text:t,frist:val('rk_frist')});
+  save();$('rkm').style.display='none';render();
+}
+function rkDone(kid,id){
+  const kv=S.docs.find(x=>x.id===kid),x=kv&&(kv.rekl||[]).find(y=>y.id===id);if(!x)return;
+  if(!confirm('Reklamation als erledigt markieren?'))return;x.erledigt=today();save();render();
+}
 const VERMT=['reservierung','probefahrt'];
 function vermBlock(v){
   const ds=S.docs.filter(d=>d.veh&&d.veh.id===v.id&&VERMT.includes(d.type)),kv=S.docs.find(d=>d.veh&&d.veh.id===v.id&&d.type==='kaufvertrag');
-  if(!ds.length&&!(kv&&kv.ueg))return '';
-  return `<h3>Vermerke zum Fahrzeug</h3><div class="hint">Reservierung, Probefahrt und Übergabe sind Vorgänge am Fahrzeug, keine Belege.</div><table>${ds.map(d=>`<tr><td>${d.type==='probefahrt'?'Probefahrt':'Reservierung'} ${dt(d.date)}</td><td>${esc((d.buyer||d.seller||{}).name||'')}</td><td>${d.type==='probefahrt'?(d.rueck?'<span class="tag" style="color:var(--ok)">zurück '+dtm(d.rueck.zeit)+'</span>':'<span class="tag" style="color:var(--wa)">Rückgabe offen</span>'):(d.aufgehoben?'<span class="tag">'+(d.aufgehoben==='verkauft'?'in Verkauf umgesetzt':'aufgehoben')+'</span>':'')}</td><td style="white-space:nowrap"><button class="b s sm" onclick="openDoc('${d.id}')">Öffnen / Drucken</button>${d.type==='probefahrt'&&!d.rueck?` <button class="b sm" onclick="prOpen('${d.id}')">Rückgabe erfassen</button>`:''}</td></tr>`).join('')}${kv&&kv.ueg&&!kv.ueg.skip?`<tr><td>Übergabe ${dt(kv.ueg.datum||kv.ueg.gespeichert)}</td><td>${esc(kv.buyer.name)}</td><td><span class="tag" style="color:var(--ok)">erfasst</span></td><td><button class="b s sm" onclick="protokoll('${kv.id}')">Protokoll drucken</button> <button class="b s sm" onclick="ugOpen('${kv.id}')">Ändern</button></td></tr>`:''}</table>`;
+  const rk=kv&&rkDates(kv)&&kv.status!=='x'?rkHtml(kv):'';
+  if(!ds.length&&!(kv&&kv.ueg)&&!rk)return '';
+  return `<h3>Vermerke zum Fahrzeug</h3><div class="hint">Reservierung, Probefahrt und Übergabe sind Vorgänge am Fahrzeug, keine Belege.</div><table>${ds.map(d=>`<tr><td>${d.type==='probefahrt'?'Probefahrt':'Reservierung'} ${dt(d.date)}</td><td>${esc((d.buyer||d.seller||{}).name||'')}</td><td>${d.type==='probefahrt'?(d.rueck?'<span class="tag" style="color:var(--ok)">zurück '+dtm(d.rueck.zeit)+'</span>':'<span class="tag" style="color:var(--wa)">Rückgabe offen</span>'):(d.aufgehoben?'<span class="tag">'+(d.aufgehoben==='verkauft'?'in Verkauf umgesetzt':'aufgehoben')+'</span>':'')}</td><td style="white-space:nowrap"><button class="b s sm" onclick="openDoc('${d.id}')">Öffnen / Drucken</button>${d.type==='probefahrt'&&!d.rueck?` <button class="b sm" onclick="prOpen('${d.id}')">Rückgabe erfassen</button>`:''}</td></tr>`).join('')}${kv&&kv.ueg&&!kv.ueg.skip?`<tr><td>Übergabe ${dt(kv.ueg.datum||kv.ueg.gespeichert)}</td><td>${esc(kv.buyer.name)}</td><td><span class="tag" style="color:var(--ok)">erfasst</span></td><td><button class="b s sm" onclick="protokoll('${kv.id}')">Protokoll drucken</button> <button class="b s sm" onclick="ugOpen('${kv.id}')">Ändern</button></td></tr>`:''}</table>${rk?'<h4 style="margin:12px 0 4px">Gewährleistung und Reklamationen</h4>'+rk:''}`;
 }
 function vehDetail(){
   const v=S.vehicles.find(x=>x.id===detailId);if(!v){detailId=null;return bestand();}
@@ -2063,7 +2099,7 @@ function bMore(ds){
     if(d.type==='rechnung'&&!d.storniert){a.push([`zahlungBuchen('${d.id}')`,'Zahlung buchen ('+d.no+')']);a.push([`stornieren('${d.id}')`,'Rechnung stornieren ('+d.no+')']);if(nwRel(d))a.push([`nwOpen('${d.id}')`,'Nachweis ('+d.no+') '+(nwLvl(nwItems(d))==='o'?'✓':'offen')]);}
     if(d.type==='ankauf'&&!d.storniert)a.push([`stornoAnkauf('${d.id}')`,'Ankauf stornieren ('+d.no+')']);
     if(d.type==='probefahrt')a.push([`prOpen('${d.id}')`,'Probefahrt: Rückgabe ('+d.no+')']);
-    if(d.type==='kaufvertrag'){a.push([`ugOpen('${d.id}')`,'Übergabeprotokoll']);a.push([`zulassung('${d.id}')`,'Zulassung']);a.push([`garFor='${d.id}';render()`,'Garantie']);a.push([`kvEdit='${d.id}';render()`,'Kaufvertrag bearbeiten']);}
+    if(d.type==='kaufvertrag'){a.push([`ugOpen('${d.id}')`,'Übergabeprotokoll']);a.push([`zulassung('${d.id}')`,'Zulassung']);a.push([`garFor='${d.id}';render()`,'Garantie']);a.push([`kvEdit='${d.id}';render()`,'Kaufvertrag bearbeiten']);a.push([`rkOpen('${d.id}')`,'Reklamation erfassen']);}
   });
   if(!a.length)return '';
   return `<details class="mehr"><summary class="b s sm">Mehr ▾</summary><div class="mm">${a.map(x=>`<button class="b s sm" onclick="${x[0]}">${esc(x[1])}</button>`).join('')}</div></details>`;
