@@ -25,6 +25,7 @@ button.b{background:var(--ac);color:#fff;border:0;padding:9px 16px;border-radius
 button.s{background:var(--bg);color:var(--tx);border:1px solid var(--bd)}
 button.sm{padding:4px 9px;font-size:12px}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--bd);font-size:13px}th{color:var(--mut);font-weight:500}
+.chip{margin:1px 2px 1px 0}.mehr{display:inline-block;position:relative}.mehr summary{list-style:none;cursor:pointer;display:inline-block}.mehr summary::-webkit-details-marker{display:none}.mehr .mm{position:absolute;right:0;z-index:20;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:4px;min-width:230px;box-shadow:0 6px 20px rgba(0,0,0,.15)}.mehr .mm button{text-align:left}
 .tag{padding:2px 8px;border-radius:99px;font-size:11px;background:var(--bg);border:1px solid var(--bd)}
 .row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 .hint{color:var(--mut);font-size:12px;margin-top:6px}
@@ -1408,19 +1409,20 @@ function ugPruef(d,ck){
   if(ck&&!ck.ausw)G('Ausweis des Käufers noch nicht als geprüft bestätigt (Name wie im Vertrag).');
   return it;
 }
+function ugBox(d,u){const it=ugPruef(d,u).filter(x=>x.l!=='o');return it.length?egHtml(it).replace('Eigentums-Prüfung','Vor der Übergabe'):'<div class="hint">Keine offenen Punkte vor der Übergabe.</div>';}
 function ugOpen(id){
   const d=S.docs.find(x=>x.id===id);if(!d)return;const u=d.ueg||{};
   mdl('ugm',`<h2>Übergabe ${esc(d.no)}</h2><div class="hint">${esc(vName(d.veh))} · ${esc(d.buyer.name)} · ${/^\d{4}-\d\d-\d\d$/.test(d.liefer||'')?'vereinbart am '+dt(d.liefer):'Liefertermin: '+esc(d.liefer||'offen')}</div>
-  <div id="ug_pr">${egHtml(ugPruef(d,{items:u.items||[],ausw:u.ausw})).replace('Eigentums-Prüfung','Vor der Übergabe')}</div>
+  <div id="ug_pr">${ugBox(d,{items:u.items||[],ausw:u.ausw})}</div>
   <div class="g">${F('ug_datum','Übergabe am',u.datum||(/^\d{4}-\d\d-\d\d$/.test(d.liefer||'')?d.liefer:today()),'date')}${F('ug_km','Kilometerstand bei Übergabe',u.km||'','number')}${F('ug_tank','Tankstand / Ladestand',u.tank||'')}${F('ug_keys','Anzahl Schlüssel',u.keys||'')}</div>
   <label style="margin-top:8px">Sichtbare Schäden / Mängel bei Übergabe<textarea id="ug_sch">${esc(u.schaeden||'')}</textarea></label>
-  <h4 style="margin:10px 0 4px">Übergebene Unterlagen und Ausstattung</h4>${UG_ITEMS.map((x,i)=>CB('ug_i'+i,esc(x),!!(u.items&&u.items[i]))).join('')}
   ${CB('ug_ausw','Ausweis des Käufers geprüft (Name wie im Kaufvertrag)',!!u.ausw)}
+  <details style="margin-top:8px"${u.items&&u.items.some(Boolean)?' open':''}><summary style="cursor:pointer"><b>Übergebene Unterlagen und Ausstattung</b></summary>${UG_ITEMS.map((x,i)=>CB('ug_i'+i,esc(x),!!(u.items&&u.items[i]))).join('')}</details>
   <div class="row"><button class="b" onclick="ugSave('${id}',false)">Speichern</button><button class="b s" onclick="ugSave('${id}',true)">Speichern und Protokoll öffnen</button><button class="b s" onclick="ugSkip('${id}')">Ohne Protokoll erledigt</button><button class="b s" onclick="$('ugm').style.display='none'">Schließen</button></div>`);
   $('ugm').addEventListener('change',()=>ugLive(id));
 }
 function ugRead(){return{datum:val('ug_datum'),km:val('ug_km'),tank:val('ug_tank'),keys:val('ug_keys'),schaeden:$('ug_sch').value.trim(),items:UG_ITEMS.map((x,i)=>!!$('ug_i'+i).checked),ausw:!!$('ug_ausw').checked};}
-function ugLive(id){const d=S.docs.find(x=>x.id===id);if(!d||!$('ug_pr'))return;const u=ugRead();$('ug_pr').innerHTML=egHtml(ugPruef(d,u)).replace('Eigentums-Prüfung','Vor der Übergabe');}
+function ugLive(id){const d=S.docs.find(x=>x.id===id);if(!d||!$('ug_pr'))return;const u=ugRead();$('ug_pr').innerHTML=ugBox(d,u);}
 function ugSave(id,open){
   const d=S.docs.find(x=>x.id===id);if(!d)return;const u=ugRead();
   const bad=ugPruef(d,u).filter(x=>x.l==='r');
@@ -1586,6 +1588,12 @@ function nachtragen(id){
   for(const d of docs){d.veh=d.veh||{};for(const c of ch){d.veh[c.k]=c.neu;d.veh.nachtr=(d.veh.nachtr||[]).concat([{datum:dat,feld:c.l,alt:c.alt,neu:c.neu}]);}}
   save();render();alert('Nachgetragen in '+docs.length+' Beleg(en).');
 }
+const VERMT=['reservierung','probefahrt'];
+function vermBlock(v){
+  const ds=S.docs.filter(d=>d.veh&&d.veh.id===v.id&&VERMT.includes(d.type)),kv=S.docs.find(d=>d.veh&&d.veh.id===v.id&&d.type==='kaufvertrag');
+  if(!ds.length&&!(kv&&kv.ueg))return '';
+  return `<h3>Vermerke zum Fahrzeug</h3><div class="hint">Reservierung, Probefahrt und Übergabe sind Vorgänge am Fahrzeug, keine Belege.</div><table>${ds.map(d=>`<tr><td>${d.type==='probefahrt'?'Probefahrt':'Reservierung'} ${dt(d.date)}</td><td>${esc((d.buyer||d.seller||{}).name||'')}</td><td>${d.type==='probefahrt'?(d.rueck?'<span class="tag" style="color:var(--ok)">zurück '+dtm(d.rueck.zeit)+'</span>':'<span class="tag" style="color:var(--wa)">Rückgabe offen</span>'):(d.aufgehoben?'<span class="tag">'+(d.aufgehoben==='verkauft'?'in Verkauf umgesetzt':'aufgehoben')+'</span>':'')}</td><td style="white-space:nowrap"><button class="b s sm" onclick="openDoc('${d.id}')">Öffnen / Drucken</button>${d.type==='probefahrt'&&!d.rueck?` <button class="b sm" onclick="prOpen('${d.id}')">Rückgabe erfassen</button>`:''}</td></tr>`).join('')}${kv&&kv.ueg&&!kv.ueg.skip?`<tr><td>Übergabe ${dt(kv.ueg.datum||kv.ueg.gespeichert)}</td><td>${esc(kv.buyer.name)}</td><td><span class="tag" style="color:var(--ok)">erfasst</span></td><td><button class="b s sm" onclick="protokoll('${kv.id}')">Protokoll drucken</button> <button class="b s sm" onclick="ugOpen('${kv.id}')">Ändern</button></td></tr>`:''}</table>`;
+}
 function vehDetail(){
   const v=S.vehicles.find(x=>x.id===detailId);if(!v){detailId=null;return bestand();}
   const lp=+v.lp||0,k=vKosten(v),pr=lp?profit(v,lp,v.steuer):null;
@@ -1595,6 +1603,7 @@ function vehDetail(){
   ${preisBlock(v)}
   ${sfBlock(v)}
   ${egBlock(v)}
+  ${vermBlock(v)}
   <h3>Preis und Status</h3><div class="g">${F('d_lp','Listenpreis brutto (Verkaufsziel)',v.lp||'','number','step="0.01"')}
   ${aktiv(v)?SEL('d_st','Status',[['Bestand','Im Bestand'],['Reserviert','Reserviert']],v.status):''}${F('d_note','Notiz',v.note||'')}${v.art==='PKW'||!v.art?SEL('d_kat','Aufbau (für den Börsen-Export)',KAT_CAR,v.kat||''):''}</div><label style="margin-top:8px">Beschreibung für das Exposé (öffentlich: Ausstattung, Zustand; keine internen Notizen)<textarea id="d_expo">${esc(v.expo||'')}</textarea></label>
   <div class="row"><button class="b sm" onclick="saveDetail('${v.id}')">Speichern</button>${aktiv(v)?`<button class="b s sm" onclick="verkaufFuer('${v.id}')">Verkaufen</button>`:''}<button class="b s sm" onclick="exposeDruck('${v.id}')">Exposé (PDF)</button></div>
@@ -2013,29 +2022,65 @@ function kvSave(){
   save();kvEdit=null;render();alert('Kaufvertrag gespeichert.'+(sg?' Die Unterschrift wurde entfernt.':'')+warn);
 }
 let bq='';
+const BSH={angebot:'Angebot',garantie:'Garantie',reservierung:'Reservierung',probefahrt:'Probefahrt',mahnung:'Mahnung',ankauf:'Ankauf',kaufvertrag:'Kaufvertrag',rechnung:'Rechnung',storno:'Storno',ankaufstorno:'Storno Ankauf'};
+let bf='';
+function bGroups(){
+  const q=bq.toLowerCase(),m=new Map();
+  [...DF()].filter(d=>!VERMT.includes(d.type)).forEach(d=>{const k=(d.veh&&d.veh.id)||d.id;if(!m.has(k))m.set(k,[]);m.get(k).push(d);});
+  const out=[];
+  [...m.values()].reverse().forEach(ds=>{
+    if(q&&!ds.some(d=>(d.no+' '+tnOf(d)+' '+(d.seller||d.buyer).name+' '+vName(d.veh)).toLowerCase().includes(q)))return;
+    const nx=bNext(ds);
+    if(bf==='offen'&&!nx)return;
+    if(bf==='ueb'&&!ds.some(d=>d.type==='kaufvertrag'&&!d.ueg))return;
+    if(bf==='nw'&&!ds.some(d=>d.type==='rechnung'&&!d.storniert&&nwRel(d)&&nwLvl(nwItems(d))!=='o'))return;
+    out.push({ds,nx});
+  });
+  return out;
+}
+function bNext(ds){
+  const re=ds.find(d=>d.type==='rechnung'&&!d.storniert);
+  if(re&&offen(re)>0.005)return {t:'Zahlung buchen',f:`zahlungBuchen('${re.id}')`,w:'Rechnung '+re.no+' offen '+eur(offen(re))};
+  const kv=ds.find(d=>d.type==='kaufvertrag');
+  if(kv&&re&&!kv.ueg)return {t:'Übergabe erfassen',f:`ugOpen('${kv.id}')`,w:'Übergabe fehlt'};
+  if(re&&nwRel(re)&&nwLvl(nwItems(re))!=='o')return {t:'Nachweis erfassen',f:`nwOpen('${re.id}')`,w:'Nachweis offen'};
+  const an=ds.find(d=>d.type==='angebot'),av=an&&S.vehicles.find(x=>x.id===an.veh.id);
+  if(an&&av&&aktiv(av)&&!kv)return {t:'In Verkauf übernehmen',f:`angebotUebernehmen('${an.id}')`,w:'Angebot offen'};
+  return null;
+}
+function bChip(d){
+  let s=d.type==='ankauf'&&d.modus&&d.modus!=='ankauf'?'Einkauf':BSH[d.type]||d.type,tag='';
+  if(d.storniert)return `<button class="b s sm chip" style="text-decoration:line-through" onclick="openDoc('${d.id}')" title="${esc(d.no)}">${s}</button>`;
+  if(d.type==='rechnung'){const o=offen(d);tag=o<=0.005?' <span style="color:var(--ok)">✓ bezahlt</span>':' <span style="color:var(--wa)">'+eur(o)+' offen</span>';}
+  if(d.type==='kaufvertrag')tag=d.ueg?' <span style="color:var(--ok)">✓ übergeben</span>':'';
+  if(d.type==='probefahrt')tag=d.rueck?' <span style="color:var(--ok)">✓ zurück</span>':'';
+  return `<button class="b s sm chip" onclick="openDoc('${d.id}')" title="${esc(d.no)} · ${dt(d.date)}">${s}${tag}</button>`;
+}
+function bMore(ds){
+  const a=[];
+  ds.forEach(d=>{
+    if(d.type==='rechnung'&&!d.storniert){a.push([`zahlungBuchen('${d.id}')`,'Zahlung buchen ('+d.no+')']);a.push([`stornieren('${d.id}')`,'Rechnung stornieren ('+d.no+')']);if(nwRel(d))a.push([`nwOpen('${d.id}')`,'Nachweis ('+d.no+') '+(nwLvl(nwItems(d))==='o'?'✓':'offen')]);}
+    if(d.type==='ankauf'&&!d.storniert)a.push([`stornoAnkauf('${d.id}')`,'Ankauf stornieren ('+d.no+')']);
+    if(d.type==='probefahrt')a.push([`prOpen('${d.id}')`,'Probefahrt: Rückgabe ('+d.no+')']);
+    if(d.type==='kaufvertrag'){a.push([`ugOpen('${d.id}')`,'Übergabeprotokoll']);a.push([`zulassung('${d.id}')`,'Zulassung']);a.push([`garFor='${d.id}';render()`,'Garantie']);a.push([`kvEdit='${d.id}';render()`,'Kaufvertrag bearbeiten']);}
+  });
+  if(!a.length)return '';
+  return `<details class="mehr"><summary class="b s sm">Mehr ▾</summary><div class="mm">${a.map(x=>`<button class="b s sm" onclick="${x[0]}">${esc(x[1])}</button>`).join('')}</div></details>`;
+}
 function belegRows(){
-  const q=bq.toLowerCase();
-  return [...DF()].reverse().filter(d=>!q||(d.no+' '+tnOf(d)+' '+(d.seller||d.buyer).name+' '+vName(d.veh)).toLowerCase().includes(q)).map(d=>{
-    let z='',btn='';
-    if(d.type==='rechnung'){
-      if(d.storniert)z='<span class="tag">storniert ('+d.storniert+')</span>';
-      else{const o=offen(d);z=o<=0.005?'<span class="tag" style="color:var(--ok)">bezahlt</span>':'<span class="tag" style="color:var(--wa)">offen '+eur(o)+'</span>';
-        btn=` <button class="b s sm" onclick="zahlungBuchen('${d.id}')">Zahlung</button> <button class="b s sm" onclick="stornieren('${d.id}')">Stornieren</button>${nwBtn(d)}`;}
-    }
-    if(d.type==='ankauf')btn=d.storniert?` <span class="tag">storniert (${d.storniert})</span>`:` <button class="b s sm" onclick="stornoAnkauf('${d.id}')">Stornieren</button>`;
-    if(d.type==='probefahrt')btn=` <button class="b s sm" onclick="prOpen('${d.id}')">Rückgabe erfassen</button>${d.rueck?' <span class="tag" style="color:var(--ok)">zurück</span>':''}`;
-    if(d.type==='reservierung')btn=d.aufgehoben?` <span class="tag">${d.aufgehoben==='verkauft'?'in Verkauf umgesetzt':'aufgehoben'}</span>`:'';
-    if(d.type==='angebot'){const av=S.vehicles.find(x=>x.id===d.veh.id);btn=av&&aktiv(av)?` <button class="b s sm" onclick="angebotUebernehmen('${d.id}')">In Verkauf übernehmen</button>`:'';}
-    if(d.type==='kaufvertrag')btn=` <button class="b s sm" onclick="ugOpen('${d.id}')">Übergabeprotokoll</button>${d.ueg&&!d.ueg.skip?' <span class="tag" style="color:var(--ok)">übergeben '+dt(d.ueg.datum||d.ueg.gespeichert)+'</span>':''} <button class="b s sm" onclick="zulassung('${d.id}')">Zulassung</button> <button class="b s sm" onclick="garFor='${d.id}';render()">Garantie</button> <button class="b s sm" onclick="kvEdit='${d.id}';render()">Bearbeiten</button>`;
-    return `<tr><td>${d.no}${d.fid==='g'?' <span class="tag">Gutenberg</span>':''}</td><td>${tnOf(d)}</td><td>${dt(d.date)}</td><td>${esc((d.seller||d.buyer).name)}</td><td>${esc(vName(d.veh))}</td><td>${z}</td><td style="white-space:nowrap"><button class="b sm" onclick="openDoc('${d.id}')">Öffnen</button>${btn}</td></tr>`;
-  }).join('')||'<tr><td colspan="7">Keine Belege.</td></tr>';
+  const g=bGroups();
+  return g.map(({ds,nx})=>{
+    const names=[...new Set(ds.map(d=>(d.seller||d.buyer).name).filter(Boolean))];
+    const f=ds[ds.length-1];
+    return `<tr><td><b>${esc(vName(f.veh))}</b>${ds.some(d=>d.fid==='g')&&(S.cur||'j')==='j'?'':''}<div class="hint" style="margin:2px 0 0">${names.map(esc).join(' · ')}</div></td><td>${(()=>{const K=['ankauf','kaufvertrag','rechnung','storno','ankaufstorno'],c=ds.filter(d=>K.includes(d.type)).sort((a,b)=>K.indexOf(a.type)-K.indexOf(b.type)),w=ds.filter(d=>!K.includes(d.type));return c.map(bChip).join(' ')+(w.length?`<div class="hint" style="margin-top:4px">Weitere Dokumente: ${w.map(bChip).join(' ')}</div>`:'');})()}</td><td>${nx?`<span class="tag" style="color:var(--wa)">${esc(nx.w)}</span>`:'<span class="tag" style="color:var(--ok)">erledigt</span>'}</td><td style="white-space:nowrap">${nx?`<button class="b sm" onclick="${nx.f}">${nx.t}</button> `:''}${bMore(ds)}</td></tr>`;
+  }).join('')||'<tr><td colspan="4">Keine Belege.</td></tr>';
 }
 function belege(){
   if(kvEdit)return kvForm();
   if(garFor)return garForm();
-  return mahnCard()+`<div class="card"><h2>Belege</h2><label>Suche<input value="${esc(bq)}" oninput="bq=this.value;$('bl').innerHTML=belegRows()" placeholder="Nummer, Name, Fahrzeug"></label>
-  <table style="margin-top:8px"><tr><th>Nr.</th><th>Art</th><th>Datum</th><th>Partner</th><th>Fahrzeug</th><th>Zahlung</th><th></th></tr><tbody id="bl">${belegRows()}</tbody></table>
-  <p class="hint">Kaufverträge können jederzeit über „Bearbeiten“ geändert werden. Rechnungen, Gutschriften und Stornobelege werden unveränderlich gespeichert (Aufbewahrungspflicht), Korrekturen erfolgen dort über Storno und neuen Beleg. Zahlungen werden getrennt gebucht und verändern den Beleg nicht.</p></div>`;
+  return mahnCard()+`<div class="card"><h2>Belege</h2><div class="g"><label>Suche<input value="${esc(bq)}" oninput="bq=this.value;$('bl').innerHTML=belegRows()" placeholder="Nummer, Name, Fahrzeug"></label><label>Anzeigen<select onchange="bf=this.value;$('bl').innerHTML=belegRows()">${[['','Alle'],['offen','Mit offenem nächsten Schritt'],['ueb','Übergabe fehlt'],['nw','Nachweis fehlt']].map(x=>`<option value="${x[0]}"${bf===x[0]?' selected':''}>${x[1]}</option>`).join('')}</select></label></div>
+  <table style="margin-top:8px"><tr><th>Fahrzeug / Partner</th><th>Belege (Klick öffnet)</th><th>Stand</th><th></th></tr><tbody id="bl">${belegRows()}</tbody></table>
+  <p class="hint">Ein Fahrzeug, ein Vorgang: alle Belege dazu stehen in einer Zeile. Kaufverträge können über „Mehr“ geändert werden. Rechnungen, Gutschriften und Stornobelege werden unveränderlich gespeichert (Aufbewahrungspflicht), Korrekturen erfolgen dort über Storno und neuen Beleg. Zahlungen werden getrennt gebucht und verändern den Beleg nicht.</p></div>`;
 }
 function zahlungBuchen(id){
   const d=S.docs.find(x=>x.id===id);if(!d)return;
