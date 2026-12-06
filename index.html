@@ -370,7 +370,8 @@ function scFinish(){
   scEl().innerHTML=`<div style="font-size:16px"><b>${SC.pages.length} Seite${SC.pages.length>1?'n':''} gescannt</b></div>
   <div style="display:flex;gap:6px;overflow:auto">${SC.pages.map(p=>`<img src="${p.url}" style="height:110px;border-radius:4px">`).join('')}</div>
   <div class="g" style="color:#000"><label style="color:#fff">Art des Dokuments<select id="scart" onchange="scNameUpd()">${SC_ARTEN.map(a=>`<option ${a===def?'selected':''}>${esc(a)}</option>`).join('')}</select></label>
-  <label style="color:#fff">Zugehörig zu (Ordnername)<input id="scsub" value="${esc(own.sub||'')}" oninput="scNameUpd()"></label></div>
+  <label style="color:#fff">Zugehörig zu (Ordnername)<input id="scsub" value="${esc(own.sub||'')}" oninput="scNameUpd()"></label>
+  <label style="color:#fff">Dateiname (frei, sonst automatisch)<input id="scfn" placeholder="z. B. Fahrzeugschein Mokka" oninput="scNameUpd()"></label></div>
   <div id="scinfo" style="font-size:12px;color:#bbb"></div>
   <div class="row"><button ${scBtn} onclick="scSave()">Speichern</button><button ${scBtn2} id="scocr" onclick="scOcr()">Fahrzeugschein auslesen</button><button ${scBtn2} onclick="scCam()">Weitere Seite</button><button ${scBtn2} onclick="scClose()">Abbrechen</button></div>
   <div id="scres" style="font-size:13px"></div>`;
@@ -378,7 +379,7 @@ function scFinish(){
 }
 function scName(){
   const art=$('scart').value,cat=scCat(art),sub=scSafe($('scsub').value),f=SC.own.fid||'j';
-  return{art,cat,sub,fid:f,file:'AJ_'+f.toUpperCase()+'_'+cat+'_'+sub+'_'+scSafe(art)+'_'+today()+'.pdf'};
+  return{art,cat,sub,fid:f,file:'AJ_'+f.toUpperCase()+'_'+cat+'_'+sub+'_'+(scSafe(($('scfn')||{}).value)||scSafe(art)+'_'+today())+'.pdf'};
 }
 function scNameUpd(){
   const n=scName();const c={kunden:'04 Kunden',fahrzeuge:'05 Fahrzeuge',ankauf:'02 Ankauf',verkauf:'03 Verkauf',sonst:'06 Sonstiges'}[n.cat];
