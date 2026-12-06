@@ -1543,8 +1543,17 @@ function sfHomeCard(){
   return `<div class="card"><h2>Prüfung offen: Steuerfall und Eigentum (${l.length})</h2>${l.map(x=>{const n=x.res.items.filter(y=>y.l!=='o');return `<div style="margin:6px 0">${sfTag(x.l)} <b>${esc(vName(x.v))}</b> · ${esc(x.res.fall)}<div class="hint" style="margin:2px 0 0">${esc(n[0].t)}${n.length>1?' (+'+(n.length-1)+' weitere)':''}</div><button class="b s sm" onclick="detailId='${x.v.id}';go('bestand')">Öffnen</button></div>`;}).join('')}</div>`;
 }
 // ---------- Exposé (PDF) ----------
+async function exFehlt(v){
+  const m=[];if(!(+v.lp>0))m.push('Listenpreis');
+  let n=0;try{n=(await DB.all()).filter(x=>x.vehId===v.id&&x.kind==='Foto').length;}catch(e){}
+  if(!n)m.push('Fotos');if(!(v.expo||'').trim())m.push('Ausstattung und Hinweise (Inseratstext)');
+  if(!v.hu)m.push('HU');
+  return m;
+}
+async function exFill(id){const v=S.vehicles.find(x=>x.id===id),o=$('exh');if(!v||!o)return;const m=await exFehlt(v);o.innerHTML=m.length?'Für das Exposé fehlt noch: <b style="color:var(--wa)">'+m.map(esc).join(', ')+'</b>':'<span style="color:var(--ok)">Exposé ist vollständig.</span>';}
 async function exposeDruck(id){
   const v=S.vehicles.find(x=>x.id===id);if(!v)return;
+  {const m=await exFehlt(v);if(m.length&&!confirm('Für das Exposé fehlt noch:\n\n'+m.map(x=>'• '+x).join('\n')+'\n\nTrotzdem öffnen?'))return;}
   let fotos=[];try{fotos=(await DB.all()).filter(x=>x.vehId===id&&x.kind==='Foto'&&x.type&&x.type.startsWith('image/')).slice(0,6);}catch(e){}
   showDoc('EX'+id,()=>docExpose(v,fotos));
 }
@@ -1644,6 +1653,7 @@ function vehDetail(){
   <h3>Preis und Status</h3><div class="g">${F('d_lp','Listenpreis brutto (Verkaufsziel)',v.lp||'','number','step="0.01"')}
   ${aktiv(v)?SEL('d_st','Status',[['Bestand','Im Bestand'],['Reserviert','Reserviert']],v.status):''}${F('d_note','Notiz',v.note||'')}${v.art==='PKW'||!v.art?SEL('d_kat','Aufbau (für den Börsen-Export)',KAT_CAR,v.kat||''):''}</div><label style="margin-top:8px">Beschreibung für das Exposé (öffentlich: Ausstattung, Zustand; keine internen Notizen)<textarea id="d_expo">${esc(v.expo||'')}</textarea></label>
   <div class="row"><button class="b sm" onclick="saveDetail('${v.id}')">Speichern</button>${aktiv(v)?`<button class="b s sm" onclick="verkaufFuer('${v.id}')">Verkaufen</button>`:''}<button class="b s sm" onclick="exposeDruck('${v.id}')">Exposé (PDF)</button></div>
+  <div class="hint" id="exh"></div>${(setTimeout(()=>exFill(v.id),0),'')}
   ${vehAktionen(v)}
   <h3>Fahrzeugdaten nachtragen</h3>
   <div class="hint">Zum Beispiel die FIN, wenn sie erst bei Lieferung vorliegt. Der Wert wird im Fahrzeug und in allen Belegen dazu (Kaufvertrag, Rechnung, Gutschrift) eingetragen und dort mit Datum als Nachtrag vermerkt. Die Belegnummern und Beträge bleiben unverändert.</div>
