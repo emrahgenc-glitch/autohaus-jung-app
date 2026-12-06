@@ -407,8 +407,7 @@ function scDone(){const own=SC.own;scClose();if(own.vehId&&String(own.vehId)[0]=
 async function scOcr(){
   const r=$('scres');r.textContent='Lese Fahrzeugschein … beim ersten Mal wird die Texterkennung geladen (einige MB, Internet nötig).';
   try{
-    if(!window.Tesseract)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>no(new Error('Texterkennung konnte nicht geladen werden'));document.head.appendChild(s);});
-    const o=await Tesseract.recognize(SC.pages[0].url,'deu');const p=ocrFz(o.data.text);
+    const w0=await ocrWorker();const o=await w0.recognize(SC.pages[0].url);await w0.terminate();const p=ocrFz(o.data.text);
     r.innerHTML=`<b>Erkannt (bitte prüfen):</b><div class="g" style="color:#000">${['fin:FIN','kz:Kennzeichen','ez:Erstzulassung (TT.MM.JJJJ)','hsn:HSN','tsn:TSN'].map(x=>{const[k,l]=x.split(':');return `<label style="color:#fff">${l}<input id="oc_${k}" value="${esc(p[k]||'')}"></label>`;}).join('')}</div>
     ${$('n_fin')?`<button ${scBtn} onclick="scTake()">In die Felder des Fahrzeugs übernehmen</button>`:'<div style="color:#bbb">Zum Übernehmen den Scan beim Fahrzeug im Bestand starten.</div>'}`;
   }catch(e){r.textContent='Auslesen nicht möglich: '+(e.message||e);}
@@ -903,13 +902,73 @@ function applyScan(o){
 
 
 // ---------- Schnellerfassung im Ankauf: Ausweis + Fahrzeugschein scannen ----------
+// ---------- Ausweis (MRZ mit Prüfziffern), Abgleich, Texterkennung ohne Internet ----------
+const OCR_LOCAL=!!(window.hausMail&&hausMail.send);
+const OCR_BASE=location.href.replace(/[#?].*$/,'').replace(/[^\/]*$/,'');
+async function ocrWorker(logger){
+  await loadScript(OCR_LOCAL?OCR_BASE+'tess/tesseract.min.js':LIBS.ocr);
+  const o={logger};
+  if(OCR_LOCAL){o.workerPath=OCR_BASE+'tess/worker.min.js';o.corePath=OCR_BASE+'tess/core';o.langPath=OCR_BASE+'tess/lang';o.workerBlobURL=false;}
+  return Tesseract.createWorker('deu',1,o);
+}
+function mzChk(s){const w=[7,3,1];let t=0;for(let i=0;i<s.length;i++){const c=s[i];const v=c==='<'?0:/\d/.test(c)?+c:c.charCodeAt(0)-55;t+=v*w[i%3];}return t%10;}
+const mzNum=s=>String(s).replace(/O/g,'0').replace(/[IL]/g,'1').replace(/B/g,'8').replace(/S/g,'5').replace(/Z/g,'2');
+const mzDate=(s,fut)=>{if(!/^\d{6}$/.test(s))return '';let y=+s.slice(0,2);const cur=new Date().getFullYear()%100;y=fut?(y<=cur+30?2000+y:1900+y):(y<=cur?2000+y:1900+y);return y+'-'+s.slice(2,4)+'-'+s.slice(4,6);};
+const mzName=s=>String(s||'').replace(/</g,' ').trim().replace(/\s+/g,' ');
+function parseMRZ(raw){
+  const L=String(raw||'').toUpperCase().split('\n').map(l=>l.replace(/[^A-Z0-9<«]/g,'').replace(/«/g,'<')).filter(l=>l.length>=26&&(l.match(/</g)||[]).length>=3);
+  const pad=(l,n)=>l.length>=n?l.slice(0,n):l+'<'.repeat(n-l.length);
+  for(let i=0;i+2<L.length;i++){ // TD1: Personalausweis, 3 Zeilen à 30
+    const a=pad(L[i],30),b=pad(L[i+1],30),c=pad(L[i+2],30);
+    const dob=mzNum(b.slice(0,6)),dc=mzNum(b[6]),exp=mzNum(b.slice(8,14)),ec=mzNum(b[14]);
+    if(!/^\d{6}$/.test(dob)||!/^\d{6}$/.test(exp))continue;
+    const nr=a.slice(5,14).replace(/</g,''),nc=mzNum(a[14]);
+    const ok={nr:String(mzChk(a.slice(5,14)))===nc,geb:String(mzChk(dob))===dc,gueltig:String(mzChk(exp))===ec};
+    const[ln,fn]=c.split('<<');
+    return{typ:'TD1',nr,geb:mzDate(dob,false),gueltig:mzDate(exp,true),nachname:mzName(ln),vorname:mzName((fn||'')),ok,sicher:ok.nr&&ok.geb&&ok.gueltig};
+  }
+  for(let i=0;i+1<L.length;i++){ // TD3: Reisepass, 2 Zeilen à 44
+    const a=pad(L[i],44),b=pad(L[i+1],44);
+    if(!/^P/.test(a))continue;
+    const dob=mzNum(b.slice(13,19)),dc=mzNum(b[19]),exp=mzNum(b.slice(21,27)),ec=mzNum(b[27]);
+    if(!/^\d{6}$/.test(dob)||!/^\d{6}$/.test(exp))continue;
+    const nr=b.slice(0,9).replace(/</g,''),nc=mzNum(b[9]);
+    const ok={nr:String(mzChk(b.slice(0,9)))===nc,geb:String(mzChk(dob))===dc,gueltig:String(mzChk(exp))===ec};
+    const[ln,fn]=a.slice(5).split('<<');
+    return{typ:'TD3',nr,geb:mzDate(dob,false),gueltig:mzDate(exp,true),nachname:mzName(ln),vorname:mzName(fn||''),ok,sicher:ok.nr&&ok.geb&&ok.gueltig};
+  }
+  return null;
+}
+let aRead={};
+const nmNorm=s=>String(s||'').toUpperCase().replace(/Ä/g,'AE').replace(/Ö/g,'OE').replace(/Ü/g,'UE').replace(/ß/g,'SS').replace(/[^A-Z ]/g,' ').split(/\s+/).filter(x=>x.length>1);
+function aAbgleich(){
+  const it=[],O=t=>it.push({l:'o',t}),G=t=>it.push({l:'g',t}),R=t=>it.push({l:'r',t}),ai=aRead.ausweis,sc=aRead.schein;
+  if(ai){
+    if(ai.gueltig){if(ai.gueltig<today())R('Der Ausweis ist abgelaufen (gültig bis '+dt(ai.gueltig)+'). Ein abgelaufener Ausweis genügt nicht zur Identifizierung.');else O('Ausweis gültig bis '+dt(ai.gueltig)+'.');}
+    if(ai.mrz)(ai.mrzSicher?O:G)(ai.mrzSicher?'Maschinenlesbare Zeile gelesen, alle Prüfziffern stimmen (Name, Nummer, Geburtsdatum, Ablauf).':'Maschinenlesbare Zeile gelesen, aber nicht alle Prüfziffern stimmen. Bitte Nummer, Geburtsdatum und Ablauf am Ausweis nachsehen.');
+  }
+  if(ai&&sc&&sc.halter){
+    const hn=nmNorm(sc.halter),an=[...nmNorm(ai.nachname),...nmNorm(ai.vorname)];
+    const nach=nmNorm(ai.nachname),treffer=nach.length&&nach.every(x=>hn.includes(x)),vor=nmNorm(ai.vorname).some(x=>hn.includes(x));
+    if(treffer&&vor)O('Halter im Fahrzeugschein ('+sc.halter+') passt zum Ausweis.');
+    else if(treffer)G('Nachname passt, Vorname im Fahrzeugschein weicht ab ('+sc.halter+'). Bitte prüfen.');
+    else R('Halter im Fahrzeugschein ('+sc.halter+') passt nicht zum Ausweis ('+[ai.vorname,ai.nachname].filter(Boolean).join(' ')+'). Verkäufer ist wohl nicht der Halter: Vollmacht und Halter-Ausweis nötig.');
+    if(ai.plz&&sc.plz&&ai.plz!==sc.plz)G('Postleitzahl im Ausweis ('+ai.plz+') und im Fahrzeugschein ('+sc.plz+') unterscheiden sich. Kann ein Umzug sein.');
+  }
+  if(sc&&sc.fin){const fv=(val('v_fin')||'').toUpperCase().replace(/\s/g,'');if(fv){if(fv===sc.fin)O('FIN im Fahrzeugschein stimmt mit der eingetragenen FIN überein. Am Fahrzeug selbst weiterhin vergleichen.');else R('FIN im Fahrzeugschein ('+sc.fin+') weicht von der eingetragenen FIN ('+fv+') ab.');}}
+  if(ai&&!sc)G('Fahrzeugschein noch nicht gescannt: Halter kann nicht abgeglichen werden.');
+  if(!ai&&sc)G('Ausweis noch nicht gescannt: Halter kann nicht abgeglichen werden.');
+  const box=$('a_abgl');if(box)box.innerHTML=it.length?egHtml(it).replace('Eigentums-Prüfung','Abgleich der Scans'):'';
+  const h=$('a_halter');if(h&&h.value==='offen'&&ai&&sc&&sc.halter){const nach=nmNorm(ai.nachname);const ok=nach.length&&nach.every(x=>nmNorm(sc.halter).includes(x));h.value=ok?'ja':'nein';h.style.outline='2px solid #e8890c';}
+  return it;
+}
 let aScans=[];
 function schnellCard(){
-  aScans=[];
+  aScans=[];aRead={};
   return `<div class="card" style="border:2px solid #1f4fa3"><h2 style="margin-top:0">Schnellerfassung</h2>
   <p class="hint">Zuerst Ausweis und Fahrzeugschein scannen. Die erkannten Daten werden unten ins Formular übernommen (orange markiert). Bitte alles mit dem Original vergleichen.</p>
   <div class="row"><button class="b" onclick="aScanStart('Ausweis')">1. Ausweis scannen</button> <button class="b" onclick="aScanStart('Fahrzeugschein')">2. Fahrzeugschein scannen</button> <button class="b s" onclick="kalkSuche()">3. Vergleichspreise suchen</button></div>
-  <div id="a_scst" class="hint" style="margin-top:8px"></div></div>`;
+  <div id="a_scst" class="hint" style="margin-top:8px"></div><div id="a_abgl"></div></div>`;
 }
 function aScanStatus(msg){const e=$('a_scst');if(e)e.innerHTML=(msg?esc(msg)+'<br>':'')+(aScans.length?'Gescannt: <b>'+aScans.map(s=>esc(s.art)+' ('+s.pages.length+' Seite'+(s.pages.length>1?'n':'')+')').join(', ')+'</b>. Wird beim Erstellen des Belegs abgelegt (Ausweis nur auf diesem Gerät).':'');}
 function aScanStart(art){
@@ -943,6 +1002,7 @@ function parseAusweis(raw){
   if(mrz){const m=mrz.replace(/\s/g,'').match(/^I[D0]D?[<«K]{1,3}([A-Z0-9]{9})/);if(m)nr=m[1];}
   if(!nr){const d=after(/DOKUMENTENNUMMER|DOCUMENT NO|SERIENNUMMER/,c=>/[A-Z0-9]{9}/.test(c));const m=(d||'').match(/\b[A-Z0-9]{9}\b/);if(m&&/\d/.test(m[0]))nr=m[0];}
   if(nr)o.nr=nr;
+  {const mz=parseMRZ(raw);if(mz){o.mrz=mz.typ;o.mrzSicher=mz.sicher;if(mz.ok.nr&&mz.nr)o.nr=mz.nr;if(mz.ok.geb&&mz.geb)o.geb=mz.geb;if(mz.ok.gueltig&&mz.gueltig)o.gueltig=mz.gueltig;if(!o.nachname&&mz.nachname)o.nachname=tcase(mz.nachname);if(!o.vorname&&mz.vorname)o.vorname=tcase(mz.vorname);}}
   if(/PERSONALAUSWEIS|IDENTITY CARD|^IDD/m.test(raw.toUpperCase()))o.art='Personalausweis';else if(/REISEPASS|PASSPORT/.test(raw.toUpperCase()))o.art='Reisepass';
   return o;
 }
@@ -954,16 +1014,15 @@ function applyAusweis(f){
 }
 async function scAnkaufRead(){
   const own=SC.own,r=$('scres'),b=$('scgo');if(b)b.disabled=true;
-  r.textContent='Lese Dokument … beim ersten Mal wird die Texterkennung geladen (Internet nötig).';
+  r.textContent=OCR_LOCAL?'Lese Dokument …':'Lese Dokument … beim ersten Mal wird die Texterkennung geladen (Internet nötig).';
   let text='',fehler='';
   try{
-    await loadScript(LIBS.ocr);
-    const w=await Tesseract.createWorker('deu',1,{logger:m=>{if(m.status==='recognizing text')r.textContent='Erkenne Text … '+Math.round(m.progress*100)+' %';}});
+    const w=await ocrWorker(m=>{if(m.status==='recognizing text')r.textContent='Erkenne Text … '+Math.round(m.progress*100)+' %';});
     for(const p of SC.pages)text+=(await w.recognize(p.url)).data.text+'\n';
     await w.terminate();
   }catch(e){fehler=e.message||String(e);}
   let n=0;
-  if(text){if(own.art==='Fahrzeugschein'){const f=parseFahrzeugschein(text);n=Object.keys(f).length;applyScan(f);}else n=applyAusweis(parseAusweis(text));}
+  if(text){if(own.art==='Fahrzeugschein'){const f=parseFahrzeugschein(text);n=Object.keys(f).length;applyScan(f);aRead.schein=f;}else{const f=parseAusweis(text);n=applyAusweis(f);aRead.ausweis=f;}aAbgleich();}
   aScans=aScans.filter(x=>x.art!==own.art);aScans.push({art:own.art,fid:own.fid,pages:SC.pages.map(p=>({url:p.url,w:p.w,h:p.h}))});
   scClose();
   aScanStatus(fehler?'Auslesen nicht möglich ('+fehler+'). Bitte Daten von Hand eintragen, der Scan wird trotzdem gespeichert.':(n?own.art+' erkannt: '+n+' Felder übernommen (orange). Bitte mit dem Original vergleichen.':own.art+': keine Daten erkannt. Bitte ein gerades, scharfes Bild scannen oder von Hand eintragen.'));
@@ -1522,6 +1581,7 @@ function ankaufSF(){
   $('a_sf').innerHTML=sfHtml(sfPruef(i));
 }
 function sfLive(e){if(document.getElementById('a_sf')&&e.target&&/^(a_|i_)/.test(e.target.id||'')){ankaufSF();egForm();}}
+document.addEventListener('input',e=>{if(aRead&&(aRead.ausweis||aRead.schein)&&/^(a_name|v_fin|a_halter)$/.test((e.target&&e.target.id)||''))aAbgleich();});
 document.addEventListener('input',sfLive);document.addEventListener('change',sfLive);
 function sfInputVeh(v){
   const d=S.docs.find(x=>x.id===v.ankaufDoc),s=(d&&d.seller)||{},n=v.nach||{};
