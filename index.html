@@ -495,7 +495,7 @@ function sigDel(i){delete S.sigs[curDoc+'#'+i];save();$('docs').innerHTML=curHtm
 // ---------- Navigation ----------
 const TABS=[['home','Übersicht'],['ankauf','Ankauf'],['verkauf','Verkauf'],['bestand','Bestand'],['werkstatt','Werkstatt'],['leads','Anfragen'],['kunden','Kontakte'],['belege','Belege'],['auswertung','Auswertung'],['einst','Einstellungen']];
 let tab='home';
-function tabsNow(){const t=TABS.slice();if(window.hausMail){const n=postData?postData.li.filter(x=>x.status==='neu').length:0;t.splice(t.length-1,0,['post','Posteingang'+(n?' ('+n+')':'')]);}return t;}
+function tabsNow(){const t=TABS.slice();if(window.hausMail){const n=postData?postData.li.filter(x=>x.status==='neu'&&x.anfrage).length:0;t.splice(t.length-1,0,['post','Posteingang'+(n?' ('+n+')':'')]);}return t;}
 function go(t){tab=t;kundeHist=null;garFor=null;render();}
 function render(){
   {const c=S.cur||'j';$('h1').textContent=firm(c).firma;$('firmsw').innerHTML=[['j','Autohaus Jung'],['g','Autohaus Gutenberg']].map(([k,n])=>`<button class="${k===c?'on':''}" onclick="setFirm('${k}')">${n}</button>`).join('');document.title=n0(c);}
@@ -644,7 +644,7 @@ function post(){
   const acc=['j','g'].map(f=>{const a=st.accounts[f];const nm=f==='g'?'Gutenberg':'Jung';const dm=f==='g'?'info@autohaus-gutenberg.de':'info@jung-autohaus.de';
     return `<div class="card"><h3>${nm}</h3>${a?`<p>Verbunden: <b>${esc(a.user)}</b>${a.lastOk?' · letzter Abruf '+new Date(a.lastOk).toLocaleString('de-DE'):' · noch kein Abruf'}</p>${a.lastErr?`<p class="hint" style="color:var(--wa)">Fehler: ${esc(a.lastErr)}</p>`:''}<button class="b s sm" onclick="postRemove('${f}')">Trennen</button>`:
     `<div class="g">${F('pm_'+f+'_u','E-Mail-Adresse',dm)}${F('pm_'+f+'_p','Passwort des Postfachs (Strato)','','password','autocomplete="off"')}</div><button class="b" onclick="postSave('${f}')">Verbinden</button><p class="hint">Das Programm liest nur. Es löscht, verschiebt und sendet nichts. Das Passwort wird verschlüsselt im Schlüsselbund dieses Macs gespeichert.</p>`}</div>`;}).join('');
-  const neuAll=li.filter(x=>x.status==='neu'),neu=neuAll.filter(x=>x.files&&x.files.length),anf=neuAll.filter(x=>x.anfrage);
+  const neuAll=li.filter(x=>x.status==='neu'&&x.anfrage),neu=neuAll.filter(x=>x.files&&x.files.length),anf=neuAll.filter(x=>x.anfrage);
   const rows=neu.map(it=>`<div class="card"><b>${it.fid==='g'?'Gutenberg':'Jung'}</b> · ${dt(it.date)} · ${esc(it.from)}<br><span class="hint">${esc(it.subject)}</span>
     <table style="margin-top:6px">${it.files.map((f,i)=>{const k=pid(it.id,i);const v=f.fin?S.vehicles.find(x=>(x.fin||'').toUpperCase()===f.fin):null;
       return `<tr><td>${f.abgelegt?'<span class="tag" style="color:var(--ok)">abgelegt</span>':`<span class="tag">${esc(f.typ)}</span>`}</td><td>${esc(f.name)}<div class="hint">${f.fin?'FIN '+esc(f.fin)+(v?' · Fahrzeug im Bestand: '+esc(vName(v)):' · noch nicht im Bestand'):''}${f.iban?' · IBAN '+esc(f.iban):''}${f.betraege&&f.betraege.length?' · '+esc(f.betraege.join(', ')):''}${f.abgelegt?' · '+esc(f.abgelegt):''}</div></td>
