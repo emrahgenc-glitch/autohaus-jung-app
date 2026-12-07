@@ -678,7 +678,7 @@ let DX=null;
 const dxNum=s=>{const v=parseFloat(String(s||'').replace(/\./g,'').replace(',','.'));return isNaN(v)?0:v;};
 const dxNorm=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 function dxExtract(t){
-  const T=String(t||''),up=T.toUpperCase().replace(/\r/g,''),o={art:'Sonstiges'};
+  const T=String(t||''),up=T.toUpperCase().replace(/\r/g,'').replace(/TUEV/g,'TÜV').replace(/PRUEF/g,'PRÜF').replace(/NAECHSTE/g,'NÄCHSTE').replace(/MAENGEL/g,'MÄNGEL').replace(/GUETE|FUEHR/g,x=>x),o={art:'Sonstiges'};
   const fz=parseFahrzeugschein(T),mz=parseMRZ(T);
   const fin=(up.match(/\b[A-Z0-9]{17}\b/g)||[]).map(x=>x.replace(/[OQ]/g,'0').replace(/I/g,'1')).find(x=>/^[A-HJ-NPR-Z0-9]{17}$/.test(x)&&/\d/.test(x)&&/[A-Z]/.test(x));
   if(fin)o.fin=fin;else if(fz.fin)o.fin=fz.fin;
@@ -702,7 +702,7 @@ function dxExtract(t){
     if(!o.netto&&o.brutto&&u)o.netto=Math.round((o.brutto-u)*100)/100;
     if(!o.brutto&&o.netto&&u)o.brutto=Math.round((o.netto+u)*100)/100;
     if(o.netto&&o.brutto)o.ust=Math.abs(o.brutto-o.netto)<0.02?0:Math.round((o.brutto/o.netto-1)*1000)/10;
-    const L=T.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,10).find(x=>/(GmbH|AG\b|KG\b|e\.K\.|Autohaus|Handel|Automobile|UG\b)/i.test(x));if(L)o.lief=L.slice(0,60);
+    const L=T.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,10).find(x=>/(GmbH|\bAG\b|\bKG\b|e\.K\.|Autohaus|Handel|Automobile|\bUG\b)/i.test(x));if(L)o.lief=L.slice(0,60);
     if(/(1\s?\.\s?)?§\s?25a|DIFFERENZBESTEUERUNG/i.test(T))o.diff=true;
   }
   if(o.art==='TÜV / HU-Bericht'){
