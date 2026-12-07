@@ -766,17 +766,18 @@ function mailDlg(o){
 
 async function docMail(){
   if(!curDoc||!window.hausMail||!hausMail.send)return;
-  const d=S.docs.find(x=>x.id===curDoc),isEx=String(curDoc).startsWith('EX'),v=isEx?S.vehicles.find(x=>x.id===String(curDoc).slice(2)):null;
+  const isZI=String(curDoc).startsWith('ZI'),d=S.docs.find(x=>x.id===(isZI?String(curDoc).slice(2):curDoc)),isEx=String(curDoc).startsWith('EX'),v=isEx?S.vehicles.find(x=>x.id===String(curDoc).slice(2)):null;
   const f=d?(d.fid||'j'):(v?(v.efid||'j'):(S.cur||'j')),fm=firm(f)||S.settings,p=d?(d.buyer||d.seller||{}):{};
   const r=await hausMail.pdfPage();
   if(!r||!r.ok){alert('Das PDF konnte nicht erstellt werden: '+((r&&r.error)||'unbekannt'));return;}
-  const tn=d?(typeof tnOf==='function'?tnOf(d):d.type):(isEx?'Exposé':'Dokument'),nm=d?d.no:(v?v.nr:'Dokument');
+  const tn=isZI&&d?'Zahlungsinformation zu':d?(typeof tnOf==='function'?tnOf(d):d.type):(isEx?'Exposé':'Dokument'),nm=d?d.no:(v?v.nr:'Dokument');
   const gr='Guten Tag'+(p.typ==='privat'&&p.name?' '+p.name:'')+',\n\n';
   const sig='\n\nMit freundlichen Grüßen\n'+(fm.firma||'')+'\n'+(fm.tel?'Tel. '+fm.tel+'\n':'')+(fm.email||'');
-  const body=d&&d.type==='rechnung'?gr+'anbei erhalten Sie die Rechnung '+d.no+' zu Ihrem Fahrzeug ('+vName(d.veh)+').'+sig
+  const body=isZI&&d?gr+'anbei erhalten Sie die Zahlungsinformation zu '+d.no+' mit Bankverbindung und Verwendungszweck.'+sig
+    :d&&d.type==='rechnung'?gr+'anbei erhalten Sie die Rechnung '+d.no+' zu Ihrem Fahrzeug ('+vName(d.veh)+').'+sig
     :d&&d.type==='kaufvertrag'?gr+'anbei erhalten Sie den Kaufvertrag '+d.no+' zu Ihrem Fahrzeug ('+vName(d.veh)+'). Bitte prüfen Sie ihn in Ruhe.'+sig
     :gr+'anbei erhalten Sie '+(isEx&&v?'das Exposé zum '+vName(v):'das Dokument '+nm)+'.'+sig;
-  mailDlg({fid:f,to:p.email||'',subject:tn+' '+nm+(v?' '+vName(v):''),body,att:[{name:(String(nm).replace(/[^\w.-]+/g,'_')||'Dokument')+'.pdf',data:r.data}]});
+  mailDlg({fid:f,to:p.email||'',subject:tn+' '+nm+(v?' '+vName(v):''),body,att:[{name:(isZI?'Zahlungsinformation_':'')+(String(nm).replace(/[^\w.-]+/g,'_')||'Dokument')+'.pdf',data:r.data}]});
 }
 function mailOut(){const to=val('ml_to'),u='mailto:'+encodeURIComponent(to)+'?subject='+encodeURIComponent(val('ml_sub'))+'&body='+encodeURIComponent($('ml_txt').value);if(window.hausMail&&hausMail.compose)hausMail.compose(u);else location.href=u;}
 async function mailSend(){
@@ -2258,11 +2259,11 @@ function bChip(d){
 function bMore(ds){
   const a=[];
   ds.forEach(d=>{
-    if(d.type==='werkrechnung'&&!d.storniert){a.push([`zahlungBuchen('${d.id}')`,'Zahlung buchen ('+d.no+')']);a.push([`wStorno('${d.id}')`,'Werkstattrechnung stornieren ('+d.no+')']);}
-    if(d.type==='rechnung'&&!d.storniert){a.push([`zahlungBuchen('${d.id}')`,'Zahlung buchen ('+d.no+')']);a.push([`stornieren('${d.id}')`,'Rechnung stornieren ('+d.no+')']);if(nwRel(d))a.push([`nwOpen('${d.id}')`,'Nachweis ('+d.no+') '+(nwLvl(nwItems(d))==='o'?'✓':'offen')]);}
+    if(d.type==='werkrechnung'&&!d.storniert){a.push([`zahlInfo('${d.id}')`,'Zahlungsinformation ('+d.no+')']);a.push([`zahlungBuchen('${d.id}')`,'Zahlung buchen ('+d.no+')']);a.push([`wStorno('${d.id}')`,'Werkstattrechnung stornieren ('+d.no+')']);}
+    if(d.type==='rechnung'&&!d.storniert){a.push([`zahlInfo('${d.id}')`,'Zahlungsinformation ('+d.no+')']);a.push([`zahlungBuchen('${d.id}')`,'Zahlung buchen ('+d.no+')']);a.push([`stornieren('${d.id}')`,'Rechnung stornieren ('+d.no+')']);if(nwRel(d))a.push([`nwOpen('${d.id}')`,'Nachweis ('+d.no+') '+(nwLvl(nwItems(d))==='o'?'✓':'offen')]);}
     if(d.type==='ankauf'&&!d.storniert)a.push([`stornoAnkauf('${d.id}')`,'Ankauf stornieren ('+d.no+')']);
     if(d.type==='probefahrt')a.push([`prOpen('${d.id}')`,'Probefahrt: Rückgabe ('+d.no+')']);
-    if(d.type==='kaufvertrag'){a.push([`ugOpen('${d.id}')`,'Übergabeprotokoll']);a.push([`zulassung('${d.id}')`,'Zulassung']);a.push([`garFor='${d.id}';render()`,'Garantie']);a.push([`kvEdit='${d.id}';render()`,'Kaufvertrag bearbeiten']);a.push([`rkOpen('${d.id}')`,'Reklamation erfassen']);}
+    if(d.type==='kaufvertrag'){a.push([`zahlInfo('${d.id}')`,'Zahlungsinformation']);a.push([`ugOpen('${d.id}')`,'Übergabeprotokoll']);a.push([`zulassung('${d.id}')`,'Zulassung']);a.push([`garFor='${d.id}';render()`,'Garantie']);a.push([`kvEdit='${d.id}';render()`,'Kaufvertrag bearbeiten']);a.push([`rkOpen('${d.id}')`,'Reklamation erfassen']);}
   });
   if(!a.length)return '';
   return `<details class="mehr"><summary class="b s sm">Mehr ▾</summary><div class="mm">${a.map(x=>`<button class="b s sm" onclick="${x[0]}">${esc(x[1])}</button>`).join('')}</div></details>`;
@@ -2425,6 +2426,32 @@ function docRE(d){
   <p>Zahlung: ${esc(d.zahl)}. Zahlungsziel: ${esc(S.settings.zahlungsziel)}.</p>
   ${S.settings.iban?`<p>Bankverbindung: ${esc(S.settings.bank)}, IBAN ${esc(S.settings.iban)}, BIC ${esc(S.settings.bic)}</p>`:''}
   <p class="small">Das Fahrzeug bleibt bis zur vollständigen Bezahlung unser Eigentum. Es gelten unsere Allgemeinen Verkaufsbedingungen, die der Käufer mit Kaufvertrag ${d.kvNo} akzeptiert hat.</p>${bankFoot()}</div>`;
+}
+
+// ---------- Zahlungsinformation (PDF, nicht nummeriert, wird bei Bedarf erzeugt) ----------
+function zahlInfo(id){
+  let d=S.docs.find(x=>x.id===id);if(!d)return;
+  if(d.type==='kaufvertrag'){const re=S.docs.find(x=>(x.type==='rechnung')&&x.kvNo===d.no&&!x.storniert);if(re)d=re;}
+  if(!['rechnung','werkrechnung','kaufvertrag'].includes(d.type)||d.storniert)return;
+  const f=firm(d.fid||'j');
+  if(!f.iban){alert('Für '+f.firma+' ist keine IBAN hinterlegt. Bitte unter Einstellungen eintragen.');return;}
+  const dd=d;showDoc('ZI'+dd.id,()=>docZI(dd));
+}
+function docZI(d){
+  const s=S.settings,kv=d.type==='kaufvertrag',gez=zahlungenZu(d.id).reduce((a,z)=>a+z.betrag,0),c=calc(d),gesamt=d.preis,anz=kv?(d.anz||0)+(d.izn||0):0;
+  const rest=kv?Math.max(0,c.rest-gez):offen(d),veh=d.veh||{};
+  const fz=[veh.kz,veh.marke,veh.modell].filter(Boolean).join(' ')||'',ref=(kv?'Kaufvertrag ':'Rechnung ')+d.no;
+  const vz=ref+(veh.fin?' '+String(veh.fin).slice(-6):veh.kz?' '+veh.kz:'');
+  return `<div class="page">${sellerHead()}<p class="small" style="margin-top:14px">${esc(s.firma)} · ${esc(s.strasse)} · ${esc(s.plz)} ${esc(s.ort)}</p><p>${addr(d.buyer)}</p>
+  <h1>Zahlungsinformation</h1><div class="small">Stand ${dt(today())} · zu ${esc(ref)} vom ${dt(d.date)}</div>
+  <p>Vielen Dank für Ihren Auftrag. Hier finden Sie alle Angaben für Ihre Zahlung.</p>
+  <table class="k"><tr><td>${kv?'Kaufvertrag':'Rechnung'}</td><td>${esc(d.no)} vom ${dt(d.date)}</td></tr>${fz?`<tr><td>Fahrzeug</td><td>${esc(fz)}</td></tr>`:''}
+  <tr><td>Gesamtbetrag</td><td>${eur(gesamt)}</td></tr>${anz>0?`<tr><td>abzüglich Anzahlung / Inzahlungnahme</td><td>– ${eur(anz)}</td></tr>`:''}${gez>0?`<tr><td>bereits gezahlt</td><td>– ${eur(gez)}</td></tr>`:''}</table>
+  <table class="sum" style="width:60%;margin-left:auto"><tr><td><b>Zu zahlen</b></td><td><b>${eur(rest)}</b></td></tr></table>
+  <h4>Bankverbindung</h4>
+  <table class="k"><tr><td>Empfänger</td><td>${esc(s.firma)}</td></tr><tr><td>Bank</td><td>${esc(s.bank)}</td></tr><tr><td>IBAN</td><td><b>${esc(s.iban)}</b></td></tr>${s.bic?`<tr><td>BIC</td><td>${esc(s.bic)}</td></tr>`:''}<tr><td>Verwendungszweck</td><td><b>${esc(vz)}</b></td></tr><tr><td>Zahlungsziel</td><td>${esc(s.zahlungsziel)}</td></tr></table>
+  <p>Bitte geben Sie den Verwendungszweck genau so an, damit wir Ihre Zahlung sofort zuordnen können. ${rest<=0.005?'Der Betrag ist vollständig beglichen.':''}</p>
+  <p class="small">Bei Rückfragen erreichen Sie uns unter ${esc(s.tel||'')}${s.tel&&s.email?' oder ':''}${esc(s.email||'')}. Diese Zahlungsinformation ist keine Rechnung und ersetzt keinen Beleg.</p>${bankFoot()}</div>`;
 }
 
 // ---------- Werkstatt: Auftrag, Freigabe, Rechnung ----------
