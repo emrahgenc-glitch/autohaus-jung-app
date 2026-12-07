@@ -495,7 +495,7 @@ function sigDel(i){delete S.sigs[curDoc+'#'+i];save();$('docs').innerHTML=curHtm
 // ---------- Navigation ----------
 const TABS=[['home','Übersicht'],['ankauf','Ankauf'],['verkauf','Verkauf'],['bestand','Bestand'],['werkstatt','Werkstatt'],['leads','Anfragen'],['kunden','Kontakte'],['belege','Belege'],['auswertung','Auswertung'],['einst','Einstellungen']];
 let tab='home';
-function tabsNow(){const t=TABS.slice();if(window.hausMail){const n=postData?postData.li.filter(x=>x.status==='neu'&&x.anfrage).length:0;t.splice(t.length-1,0,['post','Posteingang'+(n?' ('+n+')':'')]);}return t;}
+function tabsNow(){const t=TABS.slice();if(window.hausMail){const n=postData?postData.li.filter(x=>x.status==='neu'&&(x.anfrage||belOk(x))).length:0;t.splice(t.length-1,0,['post','Posteingang'+(n?' ('+n+')':'')]);}return t;}
 function go(t){tab=t;kundeHist=null;garFor=null;render();}
 function render(){
   {const c=S.cur||'j';$('h1').textContent=firm(c).firma;$('firmsw').innerHTML=[['j','Autohaus Jung'],['g','Autohaus Gutenberg']].map(([k,n])=>`<button class="${k===c?'on':''}" onclick="setFirm('${k}')">${n}</button>`).join('');document.title=n0(c);}
@@ -510,7 +510,7 @@ const SEL=(id,l,o,v='',x='')=>`<label>${l}<select id="${id}" ${x}>${o.map(([a,b]
 // ---------- Posteingang (nur Mac-/Windows-App) ----------
 let postData=null,postInfo='';
 const POSTCATS=[['ankauf','02 Ankauf'],['verkauf','03 Verkauf'],['kunden','04 Kunden (Ausweis, Bank)'],['fahrzeuge','05 Fahrzeuge'],['sonst','06 Sonstiges']];
-function postLoad(){if(!window.hausMail)return;Promise.all([hausMail.status(),hausMail.list()]).then(([st,li])=>{postData={st,li};render();}).catch(e=>{postInfo='Fehler: '+e;});}
+function postLoad(){if(!window.hausMail)return;Promise.all([hausMail.status(),hausMail.list()]).then(([st,li])=>{postData={st,li};render();postAuto();}).catch(e=>{postInfo='Fehler: '+e;});}
 const pid=(id,i)=>(id+'_'+i).replace(/[^a-zA-Z0-9_]/g,'_');
 // ---------- Fahrzeuganfragen: Antwortentwurf ----------
 const WA_NR='0173 2764556',WA_LINK='https://wa.me/491732764556';
@@ -673,6 +673,170 @@ function anfrageCard(it){
   <label>Antwortentwurf (bitte prüfen und ggf. ändern)<textarea id="ant_${k}" style="min-height:300px">${esc(antwortText(it))}</textarea></label>
   <div class="row"><button class="b" id="as_${k}" onclick="antwortSenden('${it.id}')">Antwort senden</button> <button class="b s" onclick="antwortWA('${it.id}')">Per WhatsApp antworten</button>${a.art==='werkstatt'?` <button class="b s" onclick="wFromMail('${it.id}')">Werkstattauftrag anlegen</button>`:''} <button class="b s" onclick="postDone('${it.id}')">Erledigt</button></div></div>`;
 }
+// ---------- Dokumente hochladen und erkennen (Rechnung, Fahrzeugpapiere, TÜV / HU) ----------
+let DX=null;
+const dxNum=s=>{const v=parseFloat(String(s||'').replace(/\./g,'').replace(',','.'));return isNaN(v)?0:v;};
+const dxNorm=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+function dxExtract(t){
+  const T=String(t||''),up=T.toUpperCase().replace(/\r/g,''),o={art:'Sonstiges'};
+  const fz=parseFahrzeugschein(T),mz=parseMRZ(T);
+  const fin=(up.match(/\b[A-Z0-9]{17}\b/g)||[]).map(x=>x.replace(/[OQ]/g,'0').replace(/I/g,'1')).find(x=>/^[A-HJ-NPR-Z0-9]{17}$/.test(x)&&/\d/.test(x)&&/[A-Z]/.test(x));
+  if(fin)o.fin=fin;else if(fz.fin)o.fin=fz.fin;
+  let m=up.match(/KENNZEICHEN[:\s]*([A-ZÄÖÜ]{1,3}[\s-]+[A-Z]{1,2}[\s-]*\d{1,4}[EH]?)/);if(m)o.kz=m[1].replace(/\s+/g,' ').trim();else if(fz.kz)o.kz=fz.kz;
+  const huW=/PRÜFBERICHT|UNTERSUCHUNGSBERICHT|OHNE ERKENNBARE MÄNGEL|GERINGE MÄNGEL|ERHEBLICHE MÄNGEL|VERKEHRSUNSICHER|NÄCHSTE (HU|HAUPTUNTERSUCHUNG)|PRÜFPLAKETTE|HU-BERICHT/.test(up);
+  if(mz||/PERSONALAUSWEIS|IDENTITY CARD|REISEPASS|PASSPORT/.test(up))o.art='Ausweis';
+  else if(huW&&/HAUPTUNTERSUCHUNG|T[ÜU]V|DEKRA|GT[ÜU]|K[ÜU]S|§ ?29|PRÜFSTELLE|PRÜFINGENIEUR/.test(up))o.art='TÜV / HU-Bericht';
+  else if(/ZULASSUNGSBESCHEINIGUNG TEIL II|FAHRZEUGBRIEF/.test(up))o.art='Zulassungsbescheinigung Teil II';
+  else if(/ZULASSUNGSBESCHEINIGUNG|FAHRZEUGSCHEIN/.test(up)||(fz.fin&&Object.keys(fz).length>=4))o.art='Fahrzeugschein';
+  else if(/RECHNUNG|INVOICE/.test(up)&&/RECHNUNGS-?\s?(NR|NUMMER)|NETTO|MWST|MEHRWERTSTEUER|UST|GESAMTBETRAG|BRUTTO|ENDBETRAG/.test(up))o.art='Rechnung';
+  else if(/KAUFVERTRAG|VERBINDLICHE BESTELLUNG|ANKAUFSVERTRAG/.test(up))o.art='Kaufvertrag';
+  else if(/GUTACHTEN|ZUSTANDSBERICHT|SCHADENSGUTACHTEN/.test(up))o.art='Gutachten';
+  if(o.art==='Fahrzeugschein')o.fz=fz;
+  if(o.art==='Rechnung'||o.art==='Kaufvertrag'){
+    m=T.match(/RECHNUNGS?-?\s?(?:NR|NUMMER)\.?\s*:?\s*([A-Za-z0-9][A-Za-z0-9\-\/]{2,24})/i);if(m)o.rnr=m[1];
+    m=T.match(/(?:RECHNUNGSDATUM|DATUM)\s*:?\s*(\d{2})\.(\d{2})\.(\d{4})/i);if(m)o.rdat=m[3]+'-'+m[2]+'-'+m[1];
+    const g=(re)=>{const mm=T.match(re);return mm?dxNum(mm[1]):0;};
+    o.netto=g(/NETTO(?:BETRAG|SUMME)?[^\d\n]{0,30}([\d.]{1,9},\d{2})/i);
+    o.brutto=g(/(?:BRUTTO(?:BETRAG)?|GESAMTBETRAG|ENDBETRAG|RECHNUNGSBETRAG|ZU ZAHLEN)[^\d\n]{0,30}([\d.]{1,9},\d{2})/i);
+    const u=g(/(?:MWST|UST|MEHRWERTSTEUER)[^\d\n]{0,30}([\d.]{1,9},\d{2})/i);
+    if(!o.netto&&o.brutto&&u)o.netto=Math.round((o.brutto-u)*100)/100;
+    if(!o.brutto&&o.netto&&u)o.brutto=Math.round((o.netto+u)*100)/100;
+    if(o.netto&&o.brutto)o.ust=Math.abs(o.brutto-o.netto)<0.02?0:Math.round((o.brutto/o.netto-1)*1000)/10;
+    const L=T.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,10).find(x=>/(GmbH|AG\b|KG\b|e\.K\.|Autohaus|Handel|Automobile|UG\b)/i.test(x));if(L)o.lief=L.slice(0,60);
+    if(/(1\s?\.\s?)?§\s?25a|DIFFERENZBESTEUERUNG/i.test(T))o.diff=true;
+  }
+  if(o.art==='TÜV / HU-Bericht'){
+    m=up.match(/N[ÄA]CHSTE (?:HU|HAUPTUNTERSUCHUNG)[^\d]{0,40}(\d{1,2})[\/.](\d{4})/);if(m)o.hu=m[2]+'-'+String(m[1]).padStart(2,'0');
+    const ds=[...up.matchAll(/(\d{2})\.(\d{2})\.(\d{4})/g)].map(x=>x[3]+'-'+x[2]+'-'+x[1]).filter(x=>x>='2000'&&x<='2099-12-31').sort();
+    if(ds.length)o.pdat=ds[ds.length-1];
+    if(!o.hu&&o.pdat){const y=+o.pdat.slice(0,4)+2;o.hu=y+'-'+o.pdat.slice(5,7);o.huSchaetz=true;}
+    o.mangel=/VERKEHRSUNSICHER/.test(up)?'verkehrsunsicher':/ERHEBLICHE MÄNGEL/.test(up)?'erhebliche Mängel':/GERINGE MÄNGEL/.test(up)?'geringe Mängel':/OHNE (ERKENNBARE )?M[ÄA]NGEL|KEINE M[ÄA]NGEL/.test(up)?'ohne Mängel':'';
+    m=up.match(/(?:KILOMETERSTAND|KM-STAND|TACHOSTAND)[^\d]{0,15}([\d.]{3,9})/);if(m)o.km=m[1].replace(/\./g,'');
+  }
+  return o;
+}
+function dxVeh(x){
+  if(x.fin){const v=S.vehicles.find(v=>(v.fin||'').toUpperCase()===x.fin);if(v)return v;}
+  if(x.kz){const k=dxNorm(x.kz);const v=S.vehicles.filter(v=>v.kz&&dxNorm(v.kz)===k);if(v.length===1)return v[0];}
+  return null;
+}
+function dxOpen(){
+  DX={res:[],busy:false};
+  mdl('dxm',`<h2>Dokument hochladen und erkennen</h2>
+  <p class="hint">Wählen Sie ein oder mehrere Fotos oder PDFs: Rechnung, Fahrzeugschein, Zulassungsbescheinigung Teil II, TÜV/HU-Bericht, Gutachten. Das Programm liest den Text auf diesem Gerät, nichts geht online. Es trägt erst etwas ein, wenn Sie bei einem Ergebnis auf den jeweiligen Knopf klicken.</p>
+  <label>Dateien<input type="file" id="dx_file" accept="image/*,application/pdf" multiple onchange="dxRun([...this.files])"></label>
+  <div id="dx_msg" class="hint" style="margin-top:8px"></div><div id="dx_res"></div>
+  <div class="row"><button class="b s" onclick="$('dxm').style.display='none'">Schließen</button></div>`);
+}
+async function dxRun(files){
+  if(!DX||!files.length)return;const msg=m=>{const e=$('dx_msg');if(e)e.textContent=m;};
+  DX.busy=true;
+  try{
+    for(let n=0;n<files.length;n++){
+      const f=files[n];msg('Datei '+(n+1)+' von '+files.length+': lese '+f.name+' …');
+      const{canvas,text}=await fileToCanvas(f);let t=text;
+      if(!t){msg('Datei '+(n+1)+' von '+files.length+': erkenne Text, das dauert etwa 10 bis 40 Sekunden …');
+        const w=await ocrWorker(m=>{if(m.status==='recognizing text')msg('Datei '+(n+1)+': erkenne Text … '+Math.round(m.progress*100)+' %');});
+        t=(await w.recognize(canvas)).data.text;await w.terminate();}
+      const x=dxExtract(t),v=dxVeh(x);
+      DX.res.push({f,x,vid:v?v.id:'',done:{}});
+    }
+    msg(files.length+' Datei(en) erkannt. Bitte jedes Ergebnis mit dem Original vergleichen.');
+  }catch(e){msg('Fehler: '+(e.message||e));}
+  DX.busy=false;dxRender();
+}
+function dxRender(){
+  const el=$('dx_res');if(!el||!DX)return;
+  el.innerHTML=DX.res.map((r,i)=>{
+    const x=r.x,v=S.vehicles.find(y=>y.id===r.vid),opt=[['','– Fahrzeug wählen –'],...S.vehicles.map(y=>[y.id,vName(y)+(y.efid==='g'?' (Gutenberg)':' (Jung)')])];
+    const row=(a,b)=>b?`<tr><td>${a}</td><td>${esc(String(b))}</td></tr>`:'';
+    const dn=r.done;
+    let det='',act='';
+    if(x.art==='Rechnung'||x.art==='Kaufvertrag'){
+      det=row('Lieferant',x.lief)+row('Rechnungsnr.',x.rnr)+row('Datum',x.rdat?dt(x.rdat):'')+row('Netto',x.netto?eur(x.netto):'')+row('Brutto',x.brutto?eur(x.brutto):'')+row('USt',x.ust!=null&&x.netto?x.ust+' %':'')+row('Hinweis',x.diff?'Differenzbesteuerung / § 25a erkannt':'');
+      act=`<div class="g">${SEL('dx_art_'+i,'Kostenart',KARTEN.map(k=>[k,k]),kbArtGuess({subject:x.lief||''},{name:r.f.name+' '+(x.lief||'')}))}${F('dx_txt_'+i,'Beschreibung',r.f.name.replace(/\.[a-z0-9]+$/i,''))}${F('dx_lief_'+i,'Lieferant',x.lief||'')}${F('dx_rnr_'+i,'Belegnummer',x.rnr||'')}${F('dx_b_'+i,'Betrag netto EUR',x.netto||'','number','step="0.01"')}${F('dx_ust_'+i,'USt %',x.ust!=null?x.ust:19,'number','step="0.1"')}</div>
+      <div class="row"><button class="b sm" onclick="dxBuchen(${i})">Als Fahrzeugkosten buchen</button>${v&&v.ankaufDoc?` <button class="b s sm" onclick="dxNachtragR(${i})">Als Einkaufsrechnung zum Ankauf nachtragen</button>`:''}</div>`;
+    }else if(x.art==='Fahrzeugschein'||x.art==='Zulassungsbescheinigung Teil II'){
+      det=row('FIN',x.fin)+row('Kennzeichen',x.kz)+(x.fz?row('Marke / Modell',[x.fz.marke,x.fz.modell].filter(Boolean).join(' '))+row('Erstzulassung',x.fz.ez?dt(x.fz.ez):'')+row('HSN / TSN',x.fz.hsn)+row('Leistung',x.fz.kw?x.fz.kw+' kW':''):'');
+      act=`<div class="row">${v&&x.fz?`<button class="b sm" onclick="dxAbgleich(${i})">Mit Fahrzeug abgleichen</button>`:''}${!v&&x.fz?`<button class="b sm" onclick="dxNeuFz(${i})">Neues Fahrzeug im Ankauf vorbefüllen</button>`:''}</div>`;
+    }else if(x.art==='TÜV / HU-Bericht'){
+      det=row('FIN',x.fin)+row('Kennzeichen',x.kz)+row('Prüfdatum',x.pdat?dt(x.pdat):'')+row('Ergebnis',x.mangel)+row('Kilometerstand',x.km);
+      act=`<div class="g">${F('dx_hu_'+i,'HU gültig bis'+(x.huSchaetz?' (aus Prüfdatum geschätzt, bitte prüfen)':''),x.hu||'','month')}</div><div class="row"><button class="b sm" onclick="dxHU(${i})">HU-Datum beim Fahrzeug eintragen</button></div>`;
+    }else if(x.art==='Ausweis'){
+      det='';act='<p class="hint">Ausweisdaten werden hier nicht gelesen. Bitte beim Kontakt über „Datei prüfen“ lesen, nur mit Einwilligung des Inhabers.</p>';
+    }else det=row('FIN',x.fin)+row('Kennzeichen',x.kz);
+    return `<div class="card" style="margin:10px 0"><b>${esc(r.f.name)}</b> <span class="tag">${esc(x.art)}</span>${dn.akte?' <span class="tag" style="color:var(--ok)">in Fahrzeugakte abgelegt</span>':''}${dn.msg?' <span class="tag" style="color:var(--ok)">'+esc(dn.msg)+'</span>':''}
+    <table class="k" style="margin-top:6px">${det||'<tr><td colspan="2" class="hint">Keine Angaben erkannt.</td></tr>'}</table>
+    <div class="g"><label>Fahrzeug<select id="dx_v_${i}" onchange="DX.res[${i}].vid=this.value;dxRender()">${opt.map(([a,b])=>`<option value="${esc(a)}" ${a===r.vid?'selected':''}>${esc(b)}</option>`).join('')}</select></label></div>
+    <div class="hint">${v?'Fahrzeug '+(x.fin&&(v.fin||'').toUpperCase()===x.fin?'über die FIN':'über das Kennzeichen')+' erkannt.':'Kein Fahrzeug im Bestand erkannt.'}</div>
+    ${act}<div class="row"><button class="b s sm" onclick="dxAkte(${i})">In Fahrzeugakte ablegen</button></div></div>`;
+  }).join('');
+}
+async function dxAkte(i,silent){
+  const r=DX.res[i],v=S.vehicles.find(y=>y.id===r.vid);if(!v){alert('Bitte zuerst ein Fahrzeug wählen.');return false;}
+  if(r.done.akte)return true;
+  try{await akteSave(v.id,r.x.art,r.f);r.done.akte=true;if(!silent)dxRender();return true;}catch(e){alert('Ablegen fehlgeschlagen: '+e.message);return false;}
+}
+async function dxBuchen(i){
+  const r=DX.res[i],v=S.vehicles.find(y=>y.id===r.vid);if(!v){alert('Bitte zuerst ein Fahrzeug wählen.');return;}
+  const b=parseFloat(val('dx_b_'+i)),ust=parseFloat(val('dx_ust_'+i))||0;if(!(b>0)){alert('Bitte den Nettobetrag eintragen.');return;}
+  const rnr=val('dx_rnr_'+i),lief=val('dx_lief_'+i);
+  if(rnr&&(v.kosten||[]).some(k=>k.rnr===rnr&&(k.lief||'')===lief)&&!confirm('Zu dieser Belegnummer und diesem Lieferanten gibt es bei diesem Fahrzeug schon einen Kostenposten. Trotzdem noch einmal buchen?'))return;
+  if(!confirm('Kosten von '+eur(b)+' netto bei '+vName(v)+' buchen?'))return;
+  (v.kosten=v.kosten||[]).push({id:uid(),datum:r.x.rdat||today(),art:val('dx_art_'+i)||'Sonstiges',text:val('dx_txt_'+i)||val('dx_art_'+i),lief,rnr,betrag:Math.round(b*100)/100,ust,brutto:Math.round(b*(1+ust/100)*100)/100,quelle:'Dokument '+r.f.name});
+  save();r.done.msg='Kosten gebucht';await dxAkte(i,true);dxRender();
+}
+function dxNachtragCore(v,rnr,rdat,brutto){
+  const ad=S.docs.find(d=>d.id===v.ankaufDoc);if(!ad){alert('Zu diesem Fahrzeug gibt es keinen Ankaufsbeleg.');return false;}
+  if(!rnr){alert('Es wurde keine Rechnungsnummer erkannt. Bitte im Feld „Belegnummer“ eintragen.');return false;}
+  if(brutto>0&&Math.abs(brutto-ad.preis)>1&&!confirm('Der Rechnungsbetrag ('+eur(brutto)+') weicht vom Ankaufspreis ('+eur(ad.preis)+') ab. Trotzdem nachtragen?'))return false;
+  if(!confirm('Rechnungsnummer „'+rnr+'“'+(rdat?' vom '+dt(rdat):'')+' beim Ankaufsbeleg '+ad.no+' mit Datum nachtragen?'))return false;
+  ad.rnr=rnr;if(rdat)ad.rdat=rdat;
+  ad.veh=ad.veh||{};ad.veh.nachtr=(ad.veh.nachtr||[]).concat([{datum:today(),feld:'Rechnungsnummer des Verkäufers',alt:'',neu:rnr+(rdat?' vom '+dt(rdat):'')}]);
+  save();return true;
+}
+async function dxNachtragR(i){
+  const r=DX.res[i],v=S.vehicles.find(y=>y.id===r.vid);if(!v)return;
+  const rnr=val('dx_rnr_'+i)||r.x.rnr;
+  if(dxNachtragCore(v,rnr,r.x.rdat,r.x.brutto)){r.done.msg='Beim Ankauf nachgetragen';await dxAkte(i,true);dxRender();}
+}
+function dxAbgleich(i){
+  const r=DX.res[i],v=S.vehicles.find(y=>y.id===r.vid);if(!v||!r.x.fz)return;
+  dpOpen('v',v.id);DP.art='Fahrzeugschein';DP.f=r.x.fz;DP.mrz=null;dpRender();
+}
+function dxNeuFz(i){
+  const r=DX.res[i];lastScan=r.f;$('dxm').style.display='none';go('ankauf');applyScan(r.x.fz||{});
+}
+async function dxHU(i){
+  const r=DX.res[i],v=S.vehicles.find(y=>y.id===r.vid);if(!v){alert('Bitte zuerst ein Fahrzeug wählen.');return;}
+  const hu=val('dx_hu_'+i);if(!/^\d{4}-\d{2}$/.test(hu)){alert('Bitte Monat und Jahr der nächsten HU eintragen.');return;}
+  if(v.hu&&v.hu!==hu&&!confirm('Bei '+vName(v)+' steht HU bis '+v.hu+'. Auf '+hu+' ändern?'))return;
+  v.hu=hu;save();r.done.msg='HU eingetragen';await dxAkte(i,true);dxRender();
+}
+// Mail-Anhang: Rechnung zum Ankauf nachtragen
+function dxNachtragMail(id,i){
+  const it=postData.li.find(x=>x.id===id),f=it&&it.files[i];if(!f)return;
+  const v=f.fin?S.vehicles.find(x=>(x.fin||'').toUpperCase()===f.fin):null;if(!v){alert('Kein Fahrzeug über die FIN erkannt.');return;}
+  const rnr=f.rnr||prompt('Rechnungsnummer des Verkäufers (nicht erkannt):','');if(!rnr)return;
+  const p=kbParse(f);if(dxNachtragCore(v,rnr,f.rdat||'',p.brutto||0)){alert('Nachgetragen.');render();}
+}
+// Mails: Anhänge mit erkannter FIN automatisch in die Ablage des Fahrzeugs legen
+let postAutoBusy=false;
+async function postAuto(){
+  if(postAutoBusy||!postData||!window.hausMail||!hausMail.file)return;postAutoBusy=true;let n=0;
+  try{
+    for(const it of postData.li){
+      if(it.status!=='neu'||it.anfrage||!it.files)continue;
+      for(let i=0;i<it.files.length;i++){
+        const f=it.files[i];if(f.abgelegt||!f.fin)continue;
+        const v=S.vehicles.find(x=>(x.fin||'').toUpperCase()===f.fin);if(!v)continue;
+        const r=await hausMail.file(it.id,i,f.cat||'ankauf',vName(v));if(r&&r.ok)n++;
+      }
+    }
+  }catch(e){}
+  postAutoBusy=false;if(n){postInfo=n+' Anhang/Anhänge automatisch beim Fahrzeug abgelegt.';postData=null;postLoad();}
+}
+const belOk=it=>!it.anfrage&&it.files&&it.files.some(f=>f.fin&&(S.vehicles.some(v=>(v.fin||'').toUpperCase()===f.fin)||/Rechnung|Fahrzeugschein|Zulassung|Gutachten|Kaufvertrag/.test(f.typ)));
 // ---------- Eingangsrechnung als Fahrzeugkosten buchen ----------
 let kbOpen=null;
 function kbParse(f){
@@ -710,14 +874,15 @@ function post(){
     return `<div class="card"><h3>${nm}</h3>${a?`<p>Verbunden: <b>${esc(a.user)}</b>${a.lastOk?' · letzter Abruf '+new Date(a.lastOk).toLocaleString('de-DE'):' · noch kein Abruf'}</p>${a.lastErr?`<p class="hint" style="color:var(--wa)">Fehler: ${esc(a.lastErr)}</p>`:''}<button class="b s sm" onclick="postRemove('${f}')">Trennen</button>`:
     `<div class="g">${F('pm_'+f+'_u','E-Mail-Adresse',dm)}${F('pm_'+f+'_p','Passwort des Postfachs (Strato)','','password','autocomplete="off"')}</div><button class="b" onclick="postSave('${f}')">Verbinden</button><p class="hint">Das Programm liest nur. Es löscht, verschiebt und sendet nichts. Das Passwort wird verschlüsselt im Schlüsselbund dieses Macs gespeichert.</p>`}</div>`;}).join('');
   const neuAll=li.filter(x=>x.status==='neu'&&x.anfrage),fzL=neuAll.filter(x=>x.anfrage.art==='verkauf'||x.anfrage.art==='ankauf'),wsL=neuAll.filter(x=>x.anfrage.art==='werkstatt'||x.anfrage.art==='sonstig'),neu=fzL.filter(x=>x.files&&x.files.length),anf=fzL;
-  const rows=neu.map(it=>`<div class="card"><b>${it.fid==='g'?'Gutenberg':'Jung'}</b> · ${dt(it.date)} · ${esc(it.from)}<br><span class="hint">${esc(it.subject)}</span>
+  const postRows=L=>L.map(it=>`<div class="card"><b>${it.fid==='g'?'Gutenberg':'Jung'}</b> · ${dt(it.date)} · ${esc(it.from)}<br><span class="hint">${esc(it.subject)}</span>
     <table style="margin-top:6px">${it.files.map((f,i)=>{const k=pid(it.id,i);const v=f.fin?S.vehicles.find(x=>(x.fin||'').toUpperCase()===f.fin):null;
       return `<tr><td>${f.abgelegt?'<span class="tag" style="color:var(--ok)">abgelegt</span>':`<span class="tag">${esc(f.typ)}</span>`}</td><td>${esc(f.name)}<div class="hint">${f.fin?'FIN '+esc(f.fin)+(v?' · Fahrzeug im Bestand: '+esc(vName(v)):' · noch nicht im Bestand'):''}${f.iban?' · IBAN '+esc(f.iban):''}${f.betraege&&f.betraege.length?' · '+esc(f.betraege.join(', ')):''}${f.abgelegt?' · '+esc(f.abgelegt):''}</div></td>
-      <td style="white-space:nowrap">${f.abgelegt?'':`<select id="pc_${k}">${POSTCATS.map(([c,n])=>`<option value="${c}" ${c===f.cat?'selected':''}>${n}</option>`).join('')}</select> <input id="ps_${k}" placeholder="Unterordner (z. B. Kundenname)" style="width:170px"> <button class="b sm" onclick="postFile('${it.id}',${i})">Ablegen</button> `}<button class="b s sm" onclick="hausMail.open('${it.id}',${i})">Öffnen</button> <button class="b s sm" onclick="hausMail.reveal('${it.id}',${i})">Im Ordner</button>${(S.kbBuch||{})[k]?'':(f.cat==='ankauf'||/Rechnung/.test(f.typ)||v?` <button class="b sm" onclick="kbOpen='${k}';render()">Als Kosten buchen</button>`:'')}</td></tr>${(S.kbBuch||{})[k]?`<tr><td colspan="3" class="hint" style="color:var(--ok)">Als Kosten gebucht bei ${esc(S.kbBuch[k].name)}</td></tr>`:(kbOpen===k?kbPanel(it,f,i):'')}`;}).join('')}</table>
+      <td style="white-space:nowrap">${f.abgelegt?'':`<select id="pc_${k}">${POSTCATS.map(([c,n])=>`<option value="${c}" ${c===f.cat?'selected':''}>${n}</option>`).join('')}</select> <input id="ps_${k}" placeholder="Unterordner (z. B. Kundenname)" style="width:170px"> <button class="b sm" onclick="postFile('${it.id}',${i})">Ablegen</button> `}<button class="b s sm" onclick="hausMail.open('${it.id}',${i})">Öffnen</button> <button class="b s sm" onclick="hausMail.reveal('${it.id}',${i})">Im Ordner</button>${v&&v.ankaufDoc&&/Rechnung/.test(f.typ)?` <button class="b sm" onclick="dxNachtragMail('${it.id}',${i})">Zum Ankauf nachtragen</button>`:''}${(S.kbBuch||{})[k]?'':(f.cat==='ankauf'||/Rechnung/.test(f.typ)||v?` <button class="b sm" onclick="kbOpen='${k}';render()">Als Kosten buchen</button>`:'')}</td></tr>${(S.kbBuch||{})[k]?`<tr><td colspan="3" class="hint" style="color:var(--ok)">Als Kosten gebucht bei ${esc(S.kbBuch[k].name)}</td></tr>`:(kbOpen===k?kbPanel(it,f,i):'')}`;}).join('')}</table>
     <button class="b s sm" onclick="postDone('${it.id}')">Erledigt</button></div>`).join('')||'<p class="hint">Keine neuen Belege.</p>';
+  const belL=li.filter(x=>x.status==='neu'&&belOk(x)),rows=postRows(neu);
   return `<div class="card"><h2>Posteingang</h2><div class="row"><button class="b" onclick="postPoll()">Jetzt abrufen</button> <span class="hint">Älteres nachladen ab</span> <input type="date" id="pb_since" value="2026-09-01" style="width:150px"> <button class="b s" onclick="postBackfill()">Nachladen</button></div><p class="hint">${esc(postInfo)} Der Abruf läuft alle 10 Minuten automatisch, solange die App offen ist. Anhänge (PDF, Fotos) landen zuerst im Ordner „01 Eingang“ und werden von Ihnen mit „Ablegen“ einsortiert. Ordner: ${esc(st.base)}</p></div>
-  <div class="row"><button class="b ${pmTab==='fz'?'':'s'}" onclick="pmTab='fz';render()">Fahrzeug-Anfragen (${fzL.length})</button> <button class="b ${pmTab==='ws'?'':'s'}" onclick="pmTab='ws';render()">Werkstatt und Sonstiges (${wsL.length})</button></div>
-  ${pmTab==='ws'?`<h3>Werkstatt- und sonstige Anfragen (${wsL.length})</h3>${wsL.map(anfrageCard).join('')||'<p class="hint">Keine neuen Anfragen.</p>'}`:`<h3>Neue Fahrzeuganfragen (${anf.length})</h3>${anf.map(anfrageCard).join('')||'<p class="hint">Keine neuen Anfragen.</p>'}<h3>Unterlagen zu diesen Anfragen (${neu.length})</h3>${rows}`}
+  <div class="row"><button class="b ${pmTab==='fz'?'':'s'}" onclick="pmTab='fz';render()">Fahrzeug-Anfragen (${fzL.length})</button> <button class="b ${pmTab==='ws'?'':'s'}" onclick="pmTab='ws';render()">Werkstatt und Sonstiges (${wsL.length})</button> <button class="b ${pmTab==='bel'?'':'s'}" onclick="pmTab='bel';render()">Rechnungen und Papiere (${belL.length})</button></div>
+  ${pmTab==='bel'?`<h3>Rechnungen und Fahrzeugpapiere (${belL.length})</h3><p class="hint">Hier erscheinen Mails mit Rechnung, Fahrzeugschein oder Gutachten, wenn darin die FIN eines Ihrer Fahrzeuge oder eine Rechnung mit FIN erkannt wird. Anhänge zu bekannten Fahrzeugen legt das Programm automatisch im Fahrzeugordner ab.</p>${postRows(belL)}`:pmTab==='ws'?`<h3>Werkstatt- und sonstige Anfragen (${wsL.length})</h3>${wsL.map(anfrageCard).join('')||'<p class="hint">Keine neuen Anfragen.</p>'}`:`<h3>Neue Fahrzeuganfragen (${anf.length})</h3>${anf.map(anfrageCard).join('')||'<p class="hint">Keine neuen Anfragen.</p>'}<h3>Unterlagen zu diesen Anfragen (${neu.length})</h3>${rows}`}
   <details style="margin-top:14px"><summary class="b s sm" style="display:inline-block">Postfächer verbinden</summary>${acc}</details>`;
 }
 async function postSave(f){const u=val('pm_'+f+'_u'),p=$('pm_'+f+'_p').value;if(!u||!p){alert('Bitte E-Mail-Adresse und Passwort eintragen.');return;}
@@ -774,7 +939,7 @@ function home(){
   const gew=rows.reduce((a,r)=>a+r.gewinn,0);
   const offenSum=DF().filter(d=>(d.type==='rechnung'||d.type==='werkrechnung')&&!d.storniert).reduce((a,d)=>a+Math.max(0,offen(d)),0);
   const wv=S.leads.filter(x=>x.wv&&x.wv<=today()&&!['Gewonnen','Verloren'].includes(x.status));
-  return `${todoCard()}<div class="kpis"><div class="kpi"><b>${akt.length}</b><span>Fahrzeuge im Bestand</span></div>
+  return `<div class="row" style="margin:0 0 10px"><button class="b" onclick="dxOpen()">Dokument hochladen und erkennen</button></div>${todoCard()}<div class="kpis"><div class="kpi"><b>${akt.length}</b><span>Fahrzeuge im Bestand</span></div>
   <div class="kpi"><b>${eur(sum)}</b><span>Einkaufswert Bestand</span></div>
   <div class="kpi"><b>${avg} Tage</b><span>Ø Standzeit</span></div>
   <div class="kpi"><b>${rows.length}</b><span>Verkäufe diesen Monat</span></div>
@@ -1797,7 +1962,7 @@ function bTable(l){
 function bRefresh(){$('b_list').innerHTML=bTable(bFiltered());}
 function bestand(){
   if(detailId)return vehDetail();
-  return `<div class="card"><h2>Fahrzeugbestand</h2><div class="g" style="margin-bottom:10px">
+  return `<div class="card"><h2>Fahrzeugbestand</h2><div class="row" style="margin:0 0 10px"><button class="b s" onclick="dxOpen()">Dokument hochladen und erkennen</button></div><div class="g" style="margin-bottom:10px">
   <label>Suche<input value="${esc(bQuery)}" oninput="bQuery=this.value;bRefresh()" placeholder="Marke, Modell, FIN, Kennzeichen"></label>
   <label>Preise<select onchange="setPM(this.value)"><option value="brutto" ${PM==='brutto'?'selected':''}>Brutto (mit MwSt)</option><option value="netto" ${PM==='netto'?'selected':''}>Netto (ohne MwSt)</option></select></label>
   <label>Anzeige<select onchange="bFilter=this.value;render()">${[['aktiv','Im Bestand'],['Verkauft','Verkauft'],['Storniert','Storniert'],['alle','Alle']].map(([a,b])=>`<option value="${a}" ${a===bFilter?'selected':''}>${b}</option>`).join('')}</select></label></div>
