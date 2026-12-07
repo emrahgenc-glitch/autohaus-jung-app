@@ -963,9 +963,34 @@ function home(){
 function contactFields(p,c={}){
   return `<div class="g">${SEL(p+'typ','Art',[['privat','Privatperson'],['gewerblich','Unternehmer / Händler']],c.typ||'privat','onchange="ankaufUpd&&ankaufUpd()"')}
   ${F(p+'name','Name / Firma',c.name)}${F(p+'strasse','Straße, Nr.',c.strasse)}${F(p+'plz','PLZ',c.plz)}${F(p+'ort','Ort',c.ort)}
-  ${F(p+'tel','Telefon',c.tel)}${F(p+'email','E-Mail',c.email)}${F(p+'ausweis','Ausweis-Nr. / Geburtsdatum',c.ausweis)}${F(p+'ustid','USt-IdNr. (nur Unternehmer)',c.ustid)}${F(p+'land','Land',c.land||'Deutschland','text','list="laender"')}</div>`;
+  ${F(p+'tel','Telefon',c.tel)}${F(p+'email','E-Mail',c.email)}${F(p+'ausweis','Ausweis-Nr. / Geburtsdatum',c.ausweis)}${F(p+'ustid','USt-IdNr. (nur Unternehmer)',c.ustid)}${F(p+'hrb','Handelsregister (nur Unternehmer)',c.hrb)}${F(p+'land','Land',c.land||'Deutschland','text','list="laender"')}</div>
+  <div class="row" style="margin:6px 0"><button class="b s" type="button" onclick="firmaSuche('${p}')">Firmendaten suchen (HRB, USt-IdNr.)</button><span class="hint" style="margin-left:8px">Nur in der Mac-/Windows-App. Es werden nur Firmenname, Ort und E-Mail-Adresse der Firma für die Suche verwendet.</span></div>`;
 }
-function readContact(p){return{typ:val(p+'typ'),name:val(p+'name'),strasse:val(p+'strasse'),plz:val(p+'plz'),ort:val(p+'ort'),tel:val(p+'tel'),email:val(p+'email'),ausweis:val(p+'ausweis'),ustid:val(p+'ustid'),land:val(p+'land')||'Deutschland'};}
+
+// Firmendaten aus dem Impressum der Firma holen und per EU-Dienst VIES gegenpruefen (nur Mac-/Windows-App)
+async function firmaSuche(p){
+  if(!window.hausMail||!hausMail.firma){alert('Die Firmensuche gibt es nur in der Mac- oder Windows-App.');return;}
+  const name=val(p+'name'),ort=val(p+'ort'),email=val(p+'email'),ust=val(p+'ustid');
+  if(!name&&!ust){alert('Bitte zuerst den Firmennamen eintragen.');return;}
+  let r=await hausMail.firma(ust?{ustid:ust}:{name,ort,email});
+  if(r&&r.ok&&!r.quelle&&!ust){const u=prompt('Das Impressum wurde nicht automatisch gefunden. Bitte die Webadresse der Firma eintragen (z. B. www.firma.de) oder abbrechen:','');if(u)r=await hausMail.firma({name,ort,email,url:u});}
+  if(!r||!r.ok){alert('Suche nicht möglich: '+((r&&r.error)||'unbekannter Fehler'));return;}
+  const L=[];
+  if(r.ust)L.push('USt-IdNr.: '+r.ust);
+  if(r.hrb)L.push('Handelsregister: '+r.hrb+(r.gericht?', Amtsgericht '+r.gericht:''));
+  if(r.vies){
+    if(r.vies.ok)L.push('EU-Prüfung (VIES): '+(r.vies.valid?'Nummer ist gültig':'Nummer ist NICHT gültig')+(r.vies.name?'\nName laut VIES: '+r.vies.name:'')+(r.vies.address?'\nAnschrift laut VIES: '+r.vies.address.replace(/\n/g,', '):''));
+    else L.push('EU-Prüfung nicht möglich: '+r.vies.error);
+  }
+  if(!L.length){alert((r.hinweis||[]).join(' ')||'Nichts gefunden.');return;}
+  const neu={ustid:r.ust&&!(r.vies&&r.vies.ok&&!r.vies.valid)?r.ust:'',hrb:r.hrb?r.hrb+(r.gericht?', Amtsgericht '+r.gericht:''):''};
+  if(!neu.ustid&&!neu.hrb){alert(L.join('\n')+'\n\nDie Daten wurden nicht übernommen.');return;}
+  if(!confirm('Gefunden'+(r.quelle?' ('+r.quelle+')':'')+':\n\n'+L.join('\n')+'\n\nDiese Angaben in das Formular übernehmen?\nBitte danach kurz mit dem Kunden oder einer Rechnung abgleichen. Die Steuernummer ist nicht öffentlich und wird nicht gesucht.'))return;
+  if(neu.ustid&&$(p+'ustid'))$(p+'ustid').value=neu.ustid;
+  if(neu.hrb&&$(p+'hrb'))$(p+'hrb').value=neu.hrb;
+  if(r.vies&&r.vies.address&&$(p+'strasse')&&!val(p+'strasse')){const a=r.vies.address.split('\n');if(a.length>=2){const m=a[a.length-1].match(/^(\d{5})\s+(.+)$/);$(p+'strasse').value=a[0];if(m){$(p+'plz').value=m[1];$(p+'ort').value=m[2];}}}
+}
+function readContact(p){return{typ:val(p+'typ'),name:val(p+'name'),strasse:val(p+'strasse'),plz:val(p+'plz'),ort:val(p+'ort'),tel:val(p+'tel'),email:val(p+'email'),ausweis:val(p+'ausweis'),ustid:val(p+'ustid'),hrb:val(p+'hrb'),land:val(p+'land')||'Deutschland'};}
 function storeContact(c){
   if(!c.name)return;
   const ex=S.contacts.find(x=>x.name===c.name&&x.strasse===c.strasse);
@@ -973,7 +998,7 @@ function storeContact(c){
 }
 function fillContact(p,id){
   const c=S.contacts.find(x=>x.id===id);if(!c)return;
-  for(const k of ['typ','name','strasse','plz','ort','tel','email','ausweis','ustid'])$(p+k).value=c[k]||'';
+  for(const k of ['typ','name','strasse','plz','ort','tel','email','ausweis','ustid','hrb'])if($(p+k))$(p+k).value=c[k]||'';
   $(p+'land').value=c.land||'Deutschland';
   if(typeof ankaufUpd==='function'&&tab==='ankauf')ankaufUpd();
 }
@@ -2618,7 +2643,7 @@ function docKV(d){
   <h1>Verbindliche Bestellung / Kaufvertrag über ein ${d.neufz?'Kraftfahrzeug (Neufahrzeug, Tageszulassung)':'gebrauchtes Kraftfahrzeug'}</h1>
   <div class="small">Nr. ${d.no} · Datum ${dt(d.date)}${(d.geaendert&&d.geaendert.length)?' · geändert am '+dt(d.geaendert[d.geaendert.length-1].datum):''}</div>
   <h4>Verkäufer</h4><p>${esc(S.settings.firma)}, ${esc(S.settings.strasse)}, ${esc(S.settings.plz)} ${esc(S.settings.ort)}</p>
-  <h4>Käufer (${b.typ==='privat'?'Verbraucher':'Unternehmer'})</h4><p>${addr(b)}<br>${esc(b.tel)} ${esc(b.email)}${b.ausweis?'<br>Ausweis / Geb.-Datum: '+esc(b.ausweis):''}${b.ustid?'<br>USt-IdNr.: '+esc(b.ustid):''}</p>
+  <h4>Käufer (${b.typ==='privat'?'Verbraucher':'Unternehmer'})</h4><p>${addr(b)}<br>${esc(b.tel)} ${esc(b.email)}${b.ausweis?'<br>Ausweis / Geb.-Datum: '+esc(b.ausweis):''}${b.ustid?'<br>USt-IdNr.: '+esc(b.ustid):''}${b.hrb?'<br>Handelsregister: '+esc(b.hrb):''}</p>
   <h4>Kaufgegenstand</h4>${vehTable(d.veh)}
   <h4>Preis und Zahlung</h4><table class="sum" style="width:70%;margin-left:auto">
   <tr><td>Kaufpreis ${kvLabel(d)}</td><td>${eur(d.preis)}</td></tr>
