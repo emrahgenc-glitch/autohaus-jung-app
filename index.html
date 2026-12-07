@@ -519,7 +519,10 @@ function anfrageFz(it){
   const hit=S.vehicles.filter(v=>(v.efid||'j')===it.fid&&v.marke&&v.modell&&t.includes(v.marke.toLowerCase())&&t.includes(String(v.modell).toLowerCase().split(' ')[0]));
   return hit.find(aktiv)||hit.find(v=>v.status==='Reserviert')||hit[0]||null;
 }
+let pmTab='fz';
 function antwortText(it){
+  if(it.anfrage&&it.anfrage.art==='werkstatt')return wsAntwort(it);
+  if(it.anfrage&&it.anfrage.art==='sonstig')return sonstAntwort(it);
   const f=it.fid||'j',fm=firm(f),v=anfrageFz(it),nm=((it.anfrage&&it.anfrage.name)||'').replace(/["<>]/g,'').trim();
   const fz=v?vName(v).replace(/\s*\(\d+\)\s*$/,''):'';
   const ort=f==='g'?'Ottersheimer Straße 12, 76877 Offenbach an der Queich':fm.strasse+', '+fm.plz+' '+fm.ort;
@@ -574,7 +577,69 @@ ${fm.strasse}, ${fm.plz} ${fm.ort}
 WhatsApp / Mobil: ${WA_NR}
 ${fm.email||''}`;
 }
+function antwortFuss(it){
+  const f=it.fid||'j',fm=firm(f);
+  return `Mit freundlichen Grüßen
+Ihr Team vom ${n0(f)}
+
+${fm.firma}
+${fm.strasse}, ${fm.plz} ${fm.ort}
+WhatsApp / Mobil: ${WA_NR}
+${fm.email||''}`;
+}
+function wsAntwort(it){
+  const f=it.fid||'j',fm=firm(f),nm=((it.anfrage&&it.anfrage.name)||'').replace(/["<>]/g,'').trim();
+  const ort=f==='g'?'Ottersheimer Straße 12, 76877 Offenbach an der Queich':fm.strasse+', '+fm.plz+' '+fm.ort;
+  return `Guten Tag${nm?' '+nm:''},
+
+vielen Dank für Ihre Werkstatt-Anfrage. Gerne kümmern wir uns um Ihr Fahrzeug.
+
+Damit wir Ihnen schnell einen Termin vorschlagen können, schicken Sie uns bitte kurz:
+• Marke, Modell und Kennzeichen (oder ein Foto des Fahrzeugscheins)
+• Kilometerstand und Baujahr
+• Was soll gemacht werden bzw. was ist Ihnen aufgefallen (Geräusche, Warnleuchten, Fehlermeldungen)?
+• Ihren Wunschtermin und eine Telefonnummer für Rückfragen
+
+Einen genauen Preis nennen wir nach Sichtung des Fahrzeugs. Wird es deutlich teurer als besprochen, melden wir uns vorher und arbeiten erst nach Ihrer Freigabe weiter.
+
+Sie erreichen uns auch per WhatsApp unter ${WA_NR} (direkt anschreiben: ${WA_LINK}). Unsere Adresse: ${ort}.
+
+${antwortFuss(it)}`;
+}
+function sonstAntwort(it){
+  const nm=((it.anfrage&&it.anfrage.name)||'').replace(/["<>]/g,'').trim();
+  return `Guten Tag${nm?' '+nm:''},
+
+vielen Dank für Ihre Nachricht${it.subject?' „'+it.subject.replace(/^(re|aw|fwd?):\s*/i,'')+'“':''}. Wir haben sie erhalten und melden uns schnellstmöglich bei Ihnen.
+
+Am schnellsten erreichen Sie uns per WhatsApp unter ${WA_NR} (direkt anschreiben: ${WA_LINK}).
+
+${antwortFuss(it)}`;
+}
+async function antwortSenden(id){
+  const it=postData.li.find(x=>x.id===id);if(!it||!it.anfrage)return;
+  const k=pid(id,0),to=(it.anfrage.email||'').trim(),txt=($('ant_'+k)||{value:''}).value.trim(),f=it.fid||'j',sub='Re: '+(it.subject||'Ihre Anfrage').replace(/^(re|aw):\s*/i,'');
+  if(!to){alert('In der Mail wurde keine Absenderadresse erkannt. Bitte per WhatsApp antworten.');return;}
+  if(!txt){alert('Der Antworttext ist leer.');return;}
+  if(!hausMail.send){hausMail.compose('mailto:'+encodeURIComponent(to)+'?subject='+encodeURIComponent(sub)+'&body='+encodeURIComponent(txt));return;}
+  if(!confirm('Antwort jetzt an '+to+' senden?\nAbsender: '+firm(f).firma))return;
+  const b=$('as_'+k);if(b){b.disabled=true;b.textContent='Sende …';}
+  try{
+    const r=await hausMail.send({fid:f,to,subject:sub,text:txt,fromName:firm(f).firma||'',attachments:[]});
+    if(r&&r.ok){await hausMail.dismiss(id);alert('Gesendet an '+to+'.');postData=null;render();return;}
+    alert('Senden fehlgeschlagen: '+((r&&r.error)||'unbekannt'));
+  }catch(e){alert('Senden fehlgeschlagen: '+e.message);}
+  if(b){b.disabled=false;b.textContent='Antwort senden';}
+}
+function wFromMail(id){
+  const it=postData.li.find(x=>x.id===id);if(!it||!it.anfrage)return;
+  const a=it.anfrage,fid=it.fid||'j';
+  const d={id:uid(),type:'werkauftrag',fid,no:nextNo('WA',fid),date:today(),pos:[],freig:[],buyer:{typ:'privat',name:a.name||'',email:a.email||'',land:'Deutschland'},veh:{},text:((it.subject||'')+'\n'+(a.text||'').slice(0,600)).trim()};
+  d.veh.id='wk'+d.id;S.docs.push(d);save();S.cur=fid;wId=d.id;wNeu=false;tab='werkstatt';render();
+}
 function waKurz(it){
+  if(it.anfrage&&it.anfrage.art==='werkstatt')return 'Guten Tag'+(((it.anfrage.name||'').trim())?' '+it.anfrage.name.trim():'')+', hier ist das '+n0(it.fid||'j')+'. Danke für Ihre Werkstatt-Anfrage! Bitte senden Sie uns hier Marke, Modell, Kennzeichen, Kilometerstand, was gemacht werden soll und Ihren Wunschtermin. Wir melden uns mit einem Terminvorschlag.';
+  if(it.anfrage&&it.anfrage.art==='sonstig')return 'Guten Tag'+(((it.anfrage.name||'').trim())?' '+it.anfrage.name.trim():'')+', hier ist das '+n0(it.fid||'j')+'. Danke für Ihre Nachricht! Wir melden uns schnellstmöglich bei Ihnen.';
   const f=it.fid||'j',v=anfrageFz(it),nm=((it.anfrage&&it.anfrage.name)||'').replace(/["<>]/g,'').trim();
   const fz=v?vName(v).replace(/\s*\(\d+\)\s*$/,''):'';
   if(it.anfrage&&it.anfrage.art==='ankauf')return `Guten Tag${nm?' '+nm:''}, hier ist das ${n0(f)}. Danke für Ihr Angebot! Bitte senden Sie uns hier per WhatsApp Fotos des Fahrzeugs (außen, innen, Tacho), den Fahrzeugschein, den Kilometerstand, Hinweise zu Schäden/Wartung und Ihre Preisvorstellung. Wir melden uns dann schnell bei Ihnen.`;
@@ -602,11 +667,11 @@ function antwortMail(id){
 }
 function anfrageCard(it){
   const k=pid(it.id,0),a=it.anfrage,v=anfrageFz(it);
-  return `<div class="card"><b>${it.fid==='g'?'Gutenberg':'Jung'}</b> · ${dt(it.date)} · ${esc(it.from)}<br><span class="hint">${a.art==='ankauf'?'<b>Fahrzeug-Ankauf</b> · ':''}${esc(it.subject)}${a.email?' · antworten an '+esc(a.email):' · keine Absenderadresse erkannt'}</span>
+  return `<div class="card"><b>${it.fid==='g'?'Gutenberg':'Jung'}</b> · ${dt(it.date)} · ${esc(it.from)}<br><span class="hint">${a.art==='ankauf'?'<b>Fahrzeug-Ankauf</b> · ':a.art==='werkstatt'?'<b>Werkstatt-Anfrage</b> · ':a.art==='sonstig'?'<b>Sonstige Anfrage</b> · ':''}${esc(it.subject)}${a.email?' · antworten an '+esc(a.email):' · keine Absenderadresse erkannt'}</span>
   <div class="hint" style="margin:6px 0;white-space:pre-wrap;max-height:110px;overflow:auto">${esc(a.text||'(kein Text)')}</div>
-  <div class="hint">${v?'Erkanntes Fahrzeug: <b>'+esc(vName(v))+'</b> ('+esc(v.status)+')':'Kein Fahrzeug im Bestand erkannt – bitte Entwurf prüfen.'}</div>
+  ${a.art==='werkstatt'||a.art==='sonstig'?'':`<div class="hint">${v?'Erkanntes Fahrzeug: <b>'+esc(vName(v))+'</b> ('+esc(v.status)+')':'Kein Fahrzeug im Bestand erkannt – bitte Entwurf prüfen.'}</div>`}
   <label>Antwortentwurf (bitte prüfen und ggf. ändern)<textarea id="ant_${k}" style="min-height:300px">${esc(antwortText(it))}</textarea></label>
-  <div class="row"><button class="b" onclick="antwortMail('${it.id}')">Antwort im Mailprogramm öffnen</button> <button class="b" onclick="antwortWA('${it.id}')">Per WhatsApp antworten</button> <button class="b s" onclick="postDone('${it.id}')">Erledigt</button></div></div>`;
+  <div class="row"><button class="b" id="as_${k}" onclick="antwortSenden('${it.id}')">Antwort senden</button> <button class="b s" onclick="antwortWA('${it.id}')">Per WhatsApp antworten</button>${a.art==='werkstatt'?` <button class="b s" onclick="wFromMail('${it.id}')">Werkstattauftrag anlegen</button>`:''} <button class="b s" onclick="postDone('${it.id}')">Erledigt</button></div></div>`;
 }
 // ---------- Eingangsrechnung als Fahrzeugkosten buchen ----------
 let kbOpen=null;
@@ -644,13 +709,16 @@ function post(){
   const acc=['j','g'].map(f=>{const a=st.accounts[f];const nm=f==='g'?'Gutenberg':'Jung';const dm=f==='g'?'info@autohaus-gutenberg.de':'info@jung-autohaus.de';
     return `<div class="card"><h3>${nm}</h3>${a?`<p>Verbunden: <b>${esc(a.user)}</b>${a.lastOk?' · letzter Abruf '+new Date(a.lastOk).toLocaleString('de-DE'):' · noch kein Abruf'}</p>${a.lastErr?`<p class="hint" style="color:var(--wa)">Fehler: ${esc(a.lastErr)}</p>`:''}<button class="b s sm" onclick="postRemove('${f}')">Trennen</button>`:
     `<div class="g">${F('pm_'+f+'_u','E-Mail-Adresse',dm)}${F('pm_'+f+'_p','Passwort des Postfachs (Strato)','','password','autocomplete="off"')}</div><button class="b" onclick="postSave('${f}')">Verbinden</button><p class="hint">Das Programm liest nur. Es löscht, verschiebt und sendet nichts. Das Passwort wird verschlüsselt im Schlüsselbund dieses Macs gespeichert.</p>`}</div>`;}).join('');
-  const neuAll=li.filter(x=>x.status==='neu'&&x.anfrage),neu=neuAll.filter(x=>x.files&&x.files.length),anf=neuAll.filter(x=>x.anfrage);
+  const neuAll=li.filter(x=>x.status==='neu'&&x.anfrage),fzL=neuAll.filter(x=>x.anfrage.art==='verkauf'||x.anfrage.art==='ankauf'),wsL=neuAll.filter(x=>x.anfrage.art==='werkstatt'||x.anfrage.art==='sonstig'),neu=fzL.filter(x=>x.files&&x.files.length),anf=fzL;
   const rows=neu.map(it=>`<div class="card"><b>${it.fid==='g'?'Gutenberg':'Jung'}</b> · ${dt(it.date)} · ${esc(it.from)}<br><span class="hint">${esc(it.subject)}</span>
     <table style="margin-top:6px">${it.files.map((f,i)=>{const k=pid(it.id,i);const v=f.fin?S.vehicles.find(x=>(x.fin||'').toUpperCase()===f.fin):null;
       return `<tr><td>${f.abgelegt?'<span class="tag" style="color:var(--ok)">abgelegt</span>':`<span class="tag">${esc(f.typ)}</span>`}</td><td>${esc(f.name)}<div class="hint">${f.fin?'FIN '+esc(f.fin)+(v?' · Fahrzeug im Bestand: '+esc(vName(v)):' · noch nicht im Bestand'):''}${f.iban?' · IBAN '+esc(f.iban):''}${f.betraege&&f.betraege.length?' · '+esc(f.betraege.join(', ')):''}${f.abgelegt?' · '+esc(f.abgelegt):''}</div></td>
       <td style="white-space:nowrap">${f.abgelegt?'':`<select id="pc_${k}">${POSTCATS.map(([c,n])=>`<option value="${c}" ${c===f.cat?'selected':''}>${n}</option>`).join('')}</select> <input id="ps_${k}" placeholder="Unterordner (z. B. Kundenname)" style="width:170px"> <button class="b sm" onclick="postFile('${it.id}',${i})">Ablegen</button> `}<button class="b s sm" onclick="hausMail.open('${it.id}',${i})">Öffnen</button> <button class="b s sm" onclick="hausMail.reveal('${it.id}',${i})">Im Ordner</button>${(S.kbBuch||{})[k]?'':(f.cat==='ankauf'||/Rechnung/.test(f.typ)||v?` <button class="b sm" onclick="kbOpen='${k}';render()">Als Kosten buchen</button>`:'')}</td></tr>${(S.kbBuch||{})[k]?`<tr><td colspan="3" class="hint" style="color:var(--ok)">Als Kosten gebucht bei ${esc(S.kbBuch[k].name)}</td></tr>`:(kbOpen===k?kbPanel(it,f,i):'')}`;}).join('')}</table>
     <button class="b s sm" onclick="postDone('${it.id}')">Erledigt</button></div>`).join('')||'<p class="hint">Keine neuen Belege.</p>';
-  return `<div class="card"><h2>Posteingang</h2><div class="row"><button class="b" onclick="postPoll()">Jetzt abrufen</button> <span class="hint">Älteres nachladen ab</span> <input type="date" id="pb_since" value="2026-09-01" style="width:150px"> <button class="b s" onclick="postBackfill()">Nachladen</button></div><p class="hint">${esc(postInfo)} Der Abruf läuft alle 10 Minuten automatisch, solange die App offen ist. Anhänge (PDF, Fotos) landen zuerst im Ordner „01 Eingang“ und werden von Ihnen mit „Ablegen“ einsortiert. Ordner: ${esc(st.base)}</p></div>${acc}<h3>Neue Fahrzeuganfragen (${anf.length})</h3>${anf.map(anfrageCard).join('')||'<p class="hint">Keine neuen Anfragen.</p>'}<h3>Neue Belege (${neu.length})</h3>${rows}`;
+  return `<div class="card"><h2>Posteingang</h2><div class="row"><button class="b" onclick="postPoll()">Jetzt abrufen</button> <span class="hint">Älteres nachladen ab</span> <input type="date" id="pb_since" value="2026-09-01" style="width:150px"> <button class="b s" onclick="postBackfill()">Nachladen</button></div><p class="hint">${esc(postInfo)} Der Abruf läuft alle 10 Minuten automatisch, solange die App offen ist. Anhänge (PDF, Fotos) landen zuerst im Ordner „01 Eingang“ und werden von Ihnen mit „Ablegen“ einsortiert. Ordner: ${esc(st.base)}</p></div>
+  <div class="row"><button class="b ${pmTab==='fz'?'':'s'}" onclick="pmTab='fz';render()">Fahrzeug-Anfragen (${fzL.length})</button> <button class="b ${pmTab==='ws'?'':'s'}" onclick="pmTab='ws';render()">Werkstatt und Sonstiges (${wsL.length})</button></div>
+  ${pmTab==='ws'?`<h3>Werkstatt- und sonstige Anfragen (${wsL.length})</h3>${wsL.map(anfrageCard).join('')||'<p class="hint">Keine neuen Anfragen.</p>'}`:`<h3>Neue Fahrzeuganfragen (${anf.length})</h3>${anf.map(anfrageCard).join('')||'<p class="hint">Keine neuen Anfragen.</p>'}<h3>Unterlagen zu diesen Anfragen (${neu.length})</h3>${rows}`}
+  <details style="margin-top:14px"><summary class="b s sm" style="display:inline-block">Postfächer verbinden</summary>${acc}</details>`;
 }
 async function postSave(f){const u=val('pm_'+f+'_u'),p=$('pm_'+f+'_p').value;if(!u||!p){alert('Bitte E-Mail-Adresse und Passwort eintragen.');return;}
   postInfo='Verbinde …';render();const r=await hausMail.save(f,u,p);$('pm_'+f+'_p')&&($('pm_'+f+'_p').value='');
