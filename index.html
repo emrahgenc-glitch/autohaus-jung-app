@@ -1599,7 +1599,7 @@ const ZUST=['Motor / Getriebe','Bremsen','Fahrwerk / Lenkung','Karosserie / Lack
 const ERKL=['Ich bin Eigentümer und verfügungsberechtigt.','Das Fahrzeug ist frei von Rechten Dritter (keine Sicherungsübereignung, kein Leasing), oder es wird vor Zahlung abgelöst.','Der Kilometerstand entspricht der tatsächlichen Laufleistung.','Das Fahrzeug war nicht in Unfälle verwickelt, außer wie unter Fahrzeug angegeben.','Das Fahrzeug ist nicht gestohlen oder unterschlagen und nicht mit einem Rückruf-/Stilllegungsvermerk belegt.','Mir sind keine weiteren, verschwiegenen Mängel bekannt.'];
 const CB=(id,l,chk)=>`<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--tx)"><input type="checkbox" id="${id}" ${chk?'checked':''} style="width:auto;margin-top:3px">${l}</label>`;
 function ankauf(){
-  return `${schnellCard()}${kalkCard()}<div class="card"><h2>Fahrzeugeinkauf</h2>
+  return `${erzCard('a')}${schnellCard()}${kalkCard()}<div class="card"><h2>Fahrzeugeinkauf</h2>
   <div class="g">${SEL('a_firma','Einkauf für Firma',FSEL(),S.cur||'j')}${SEL('a_modus','Einkaufsart',MODI,'ankauf','onchange="ankaufUpd()"')}${SEL('a_quelle','Quelle (für die Einkaufsstatistik)',QUELLEN.map(x=>[x,x]),'Privat (Anfrage Website)')}</div>
   <h3 id="a_hv">Verkäufer</h3>${contactPick('a_')}<div style="height:8px"></div>${contactFields('a_')}
   <h3>Fahrzeug</h3>${vehFields()}
@@ -1781,7 +1781,7 @@ let preVeh='';
 function verkaufFuer(id){preVeh=id;go('verkauf');}
 function verkauf(){
   const best=VF().filter(aktiv);const sel=preVeh;preVeh='';
-  return `<div class="card"><h2>Fahrzeugverkauf, Kaufvertrag und Rechnung</h2>
+  return `${erzCard('v')}<div class="card"><h2>Fahrzeugverkauf, Kaufvertrag und Rechnung</h2>
   ${best.length?'':'<p class="hint">Kein Fahrzeug im Bestand. Bitte zuerst einen Ankauf erfassen.</p>'}
   <div class="g">${SEL('s_firma','Verkauf durch Firma',FSEL(),S.cur||'j')}</div><h3>Fahrzeug</h3><div class="g">${SEL('s_veh','Fahrzeug aus Bestand',[['','– wählen –'],...best.map(v=>[v.id,vName(v)+' – EK '+eur(v.ek)+(v.status==='Reserviert'?' (reserviert)':'')])],sel,'onchange="vehChanged()"')}</div>
   <div class="hint" id="s_vinfo"></div><div id="s_sf"></div>
@@ -3147,7 +3147,7 @@ function kalkSave(id){const v=S.vehicles.find(x=>x.id===id);if(!v)return;v.kalk=
 
 // ---------- Auftrag per Text oder Sprache ----------
 let wDraft=null;
-function wParse(txt){
+function wParse(txt,mode){
   let t=String(txt||'').replace(/\s+/g,' ').trim(),rest=t;const cut=r=>{rest=rest.replace(r,' ');};
   const o={buyer:{},veh:{},text:'',grenze:0,hinweis:[]};
   // Fahrzeug: bekanntes Kennzeichen oder FIN im Text
@@ -3163,6 +3163,22 @@ function wParse(txt){
   m=t.match(/(\d{1,3}(?:[.\s]\d{3})+|\d{3,6})\s?(?:km|kilometer)\b/i);if(m){o.veh.km=m[1].replace(/[.\s]/g,'');cut(m[0]);}
   m=t.match(/(?:bis|maximal|max\.?|höchstens|nicht mehr als)\s*(\d+(?:[.,]\d+)?)\s*(?:€|euro|eur)/i);if(m){o.grenze=wNum(m[1]);cut(m[0]);o.hinweis.push('Preisrahmen '+eur(o.grenze)+' brutto gesetzt.');}
   m=rest.match(/(?:\+?49|0)[\d\s\/-]{7,}\d/);if(m&&!o.buyer.tel){o.buyer.tel=m[0].trim();cut(m[0]);}
+  // Zusatzangaben (nur Ankauf / Verkauf)
+  if(mode){
+    m=rest.match(/\b([A-HJ-NPR-Z0-9]{17})\b/i);if(m&&/\d/.test(m[1])&&/[A-Z]/i.test(m[1])){o.veh.fin=m[1].toUpperCase();cut(m[0]);}
+    m=rest.match(/\b(DE\d{2}(?:\s?\d{4}){4}\s?\d{2})\b/i);if(m){o.iban=m[1].replace(/\s/g,'').toUpperCase();cut(m[0]);}
+    m=rest.match(/[\w.+-]+@[\w-]+\.[\w.-]+/);if(m){o.buyer.email=m[0];cut(m[0]);}
+    m=rest.match(/\b(\d{5})\s+([A-ZÄÖÜ][a-zäöüß-]+(?:\s[A-ZÄÖÜ][a-zäöüß-]+)?)/);if(m){o.buyer.plz=m[1];o.buyer.ort=m[2];cut(m[0]);}
+    m=rest.match(/([A-ZÄÖÜ][\wäöüß.-]*(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm)\s*\d+\s?[a-z]?)/i);if(m){o.buyer.strasse=m[1];cut(m[0]);}
+    m=rest.match(/(?:erstzulassung|EZ|zugelassen(?: seit)?)\s*:?\s*(\d{1,2}\.)?\s?(\d{1,2})[./](\d{4})\b/i)||rest.match(/(?:erstzulassung|EZ|zugelassen(?: seit)?)\s*:?\s*(\d{4})\b/i);
+    if(m){if(m.length>=4)o.veh.ez=m[3]+'-'+String(m[2]).padStart(2,'0')+'-'+String((m[1]||'01.').replace('.','')).padStart(2,'0');else o.veh.ez=m[1]+'-01-01';if(!/^\d{4}-\d{2}-\d{2}$/.test(o.veh.ez)||(m.length<4)||!m[1])o.hinweis.push('Erstzulassung nur ungefähr erkannt (Tag auf 01 gesetzt), bitte prüfen.');cut(m[0]);}
+    m=rest.match(/\b(diesel|benziner|benzin|elektro|hybrid|erdgas|autogas)\b/i);if(m){const x=m[1].toLowerCase();o.veh.kraft=/diesel/.test(x)?'Diesel':/elektro/.test(x)?'Elektro':/hybrid/.test(x)?'Hybrid':/gas/.test(x)?'Gas':'Benzin';cut(m[0]);}
+    m=rest.match(/anzahlung\s*(?:von|über)?\s*(\d[\d.]*(?:,\d+)?)\s*(?:€|euro|eur)?|(\d[\d.]*(?:,\d+)?)\s*(?:€|euro|eur)\s*anzahlung/i);if(m){o.anz=wNum((m[1]||m[2]).replace(/\./g,''));cut(m[0]);}
+    m=rest.match(/(\d{1,3}(?:\.\d{3})+|\d{3,6})(?:,\d{1,2})?\s*(?:€|euro|eur)\b|(?:preis|für|kaufpreis|angebot)\s*:?\s*(\d{3,6})\b/i);if(m){o.preis=wNum((m[1]||m[2]).replace(/\./g,''));cut(m[0]);}
+    if(/bar(?:zahlung|geld)?\b|\bin bar\b/i.test(rest)){o.zahl='bar';cut(/\b(in bar|barzahlung|bar)\b/i);}else if(/überweisung/i.test(rest)){o.zahl='ueb';cut(/überweisung/i);}else if(/finanzierung|finanziert/i.test(rest)){o.zahl='fin';cut(/finanzierung|finanziert/i);}
+    if(/differenz|§\s?25a/i.test(rest)){o.steuer='diff';cut(/differenzbesteuert|differenzbesteuerung|differenz|§\s?25a/i);}else if(/regelbesteuer|mit mwst|mit mehrwertsteuer|mehrwertsteuer ausweisbar/i.test(rest)){o.steuer='regel';cut(/regelbesteuert|regelbesteuerung|mit mwst|mit mehrwertsteuer|mehrwertsteuer ausweisbar/i);}else if(/export|ausfuhr/i.test(rest)){o.steuer='ausfuhr';cut(/export|ausfuhr/i);}
+    if(o.preis)o.hinweis.push('Preis '+eur(o.preis)+' erkannt.');
+  }
   // Kunde: bekannter Kontakt, sonst "Herr/Frau Name"
   if(!o.buyer.name){
     const low=t.toLowerCase();
@@ -3176,20 +3192,54 @@ function wParse(txt){
   rest=rest.replace(/\b(Telefon|Tel|Handy|Mobil)\b\.?:?/gi,' ').replace(/\b(Kunde|Kundin|kommt|hat|mit|dem|der|den|Auto|Fahrzeug|Kennzeichen|ein|neuer Auftrag|Auftrag|bitte|möchte|will)\b/gi,' ').replace(/\s*[,;:]\s*/g,', ').replace(/\s+/g,' ').replace(/^[,\s.]+|[,\s.]+$/g,'').replace(/(, )+/g,', ');
   o.text=rest.length>=3?rest.charAt(0).toUpperCase()+rest.slice(1):t;
   if(!o.buyer.name)o.hinweis.push('Kundenname nicht erkannt, bitte eintragen.');
-  if(!o.veh.kz&&!o.veh.marke)o.hinweis.push('Weder Kennzeichen noch Marke erkannt, bitte eintragen.');
+  if(!o.veh.kz&&!o.veh.marke&&!mode)o.hinweis.push('Weder Kennzeichen noch Marke erkannt, bitte eintragen.');
   return o;
 }
 function wErzaehlen(){
   const t=val('w_erz');if(!t.trim()){alert('Bitte erst den Auftrag eintippen oder diktieren.');return;}
   wDraft=wParse(t);wNeu=true;wId=null;kfzPre=null;render();
 }
+
+function erzCard(p){
+  return `<div class="card"><h3 style="margin-top:0">${p==='a'?'Ankauf':'Verkauf'} erzählen</h3><label>Sagen oder schreiben Sie ${p==='a'?'den Ankauf (Verkäufer, Fahrzeug, Kennzeichen, km, Preis, Zahlung)':'den Verkauf (Käufer, Fahrzeug aus dem Bestand, Preis, Anzahlung, Zahlung, Besteuerung)'}<textarea id="e_erz" style="min-height:60px" placeholder="${p==='a'?'z. B. Hans Meier, 76863 Herxheim, Opel Astra, GER-AB 12, 95.000 km, Diesel, EZ 03/2018, 7.500 Euro, Überweisung':'z. B. Frau Schmidt, Opel Astra GER-AB 12, 8.900 Euro, Anzahlung 500 Euro, Überweisung, Differenzbesteuerung'}"></textarea></label>
+  <div class="row"><button class="b" onclick="erzFuellen('${p}')">Formular ausfüllen</button><button class="b s" id="w_mic" type="button" onclick="wDiktat('e_erz')">Diktieren</button></div><div id="e_hint" class="hint"></div></div>`;
+}
+function erzSet(id,v){const x=$(id);if(x&&v!=null&&v!==''){x.value=v;x.style.outline='2px solid #e8890c';return true;}return false;}
+function erzFuellen(p){
+  const t=val('e_erz');if(!t.trim()){alert('Bitte erst den Text eintippen oder diktieren.');return;}
+  const o=wParse(t,p),k=p==='a'?'a_':'k_',h=[...o.hinweis];
+  for(const f of ['typ','name','strasse','plz','ort','tel','email','ausweis','ustid','hrb','land'])erzSet(k+f,o.buyer[f]);
+  const vm={marke:'v_marke',modell:'v_modell',fin:'v_fin',ez:'v_ez',km:'v_km',kz:'v_kz',kraft:'v_kraft'};
+  if(p==='a'){
+    for(const f in vm)erzSet(vm[f],o.veh[f]);
+    erzSet('a_preis',o.preis);erzSet('a_iban',o.iban);
+    if(o.zahl)erzSet('a_zahl',{bar:'Barzahlung bei Übergabe',ueb:'Überweisung',fin:'Überweisung'}[o.zahl]);
+    if(o.steuer==='regel')erzSet('a_steuer','regel');else if(o.steuer==='diff')erzSet('a_steuer','keine');
+    if(o.text&&o.text!==t&&$('v_bem')&&!val('v_bem'))erzSet('v_bem',o.text);
+    if(typeof ankaufUpd==='function')ankaufUpd();
+    if(!o.veh.marke)h.push('Marke nicht erkannt, bitte eintragen.');if(!o.preis)h.push('Preis nicht erkannt, bitte eintragen.');
+  }else{
+    const best=VF().filter(aktiv),n=x=>kfzNorm(x);
+    let c=best.filter(v=>(o.veh.fin&&n(v.fin)===n(o.veh.fin))||(o.veh.kz&&v.kz&&n(v.kz)===n(o.veh.kz)));
+    if(!c.length&&o.veh.marke)c=best.filter(v=>String(v.marke).toLowerCase()===o.veh.marke.toLowerCase()&&(!o.veh.modell||String(v.modell||'').toLowerCase().includes(o.veh.modell.toLowerCase())));
+    if(c.length===1){erzSet('s_veh',c[0].id);vehChanged();h.push('Fahrzeug aus dem Bestand gewählt: '+vName(c[0])+'.');}
+    else h.push(c.length?c.length+' passende Fahrzeuge im Bestand, bitte selbst wählen.':'Kein passendes Fahrzeug im Bestand gefunden, bitte selbst wählen.');
+    if(o.preis){erzSet('s_preis',o.preis);$('s_preis').dataset.auto='';}else h.push('Verkaufspreis nicht erkannt, bitte eintragen.');
+    erzSet('s_anz',o.anz);
+    if(o.zahl)erzSet('s_zahl',{bar:'Barzahlung bei Übergabe',ueb:'Überweisung vor Übergabe',fin:'Finanzierung'}[o.zahl]);
+    if(o.steuer)erzSet('s_steuer',o.steuer);
+    verkaufUpd();
+  }
+  if(!o.buyer.name)h.push(p==='a'?'Verkäufer-Name nicht erkannt, bitte eintragen.':'Käufer-Name nicht erkannt, bitte eintragen.');
+  $('e_hint').innerHTML='<b>Ausgefüllt (orange).</b> Bitte mit dem Gesagten vergleichen, gespeichert ist noch nichts.<br>'+h.map(esc).join('<br>');
+}
 let wRec=null;
-function wDiktat(){
-  const SR=window.SpeechRecognition||window.webkitSpeechRecognition,b=$('w_mic');
+function wDiktat(tid){
+  tid=tid||'w_erz';const SR=window.SpeechRecognition||window.webkitSpeechRecognition,b=$('w_mic');
   if(!SR){alert('Diktieren geht in diesem Programm nicht. Am Handy nutzen Sie bitte die Mikrofon-Taste der Tastatur.');return;}
   if(wRec){wRec.stop();return;}
   const r=new SR();r.lang='de-DE';r.interimResults=false;r.continuous=true;wRec=r;if(b)b.textContent='Aufnahme beenden';
-  r.onresult=e=>{let x='';for(let i=e.resultIndex;i<e.results.length;i++)x+=e.results[i][0].transcript+' ';const a=$('w_erz');if(a)a.value=(a.value+' '+x).trim();};
+  r.onresult=e=>{let x='';for(let i=e.resultIndex;i<e.results.length;i++)x+=e.results[i][0].transcript+' ';const a=$(tid);if(a)a.value=(a.value+' '+x).trim();};
   r.onend=()=>{wRec=null;const b2=$('w_mic');if(b2)b2.textContent='Diktieren';};
   r.onerror=e=>{wRec=null;const b2=$('w_mic');if(b2)b2.textContent='Diktieren';if(e.error==='not-allowed'||e.error==='service-not-allowed')alert('Kein Zugriff auf das Mikrofon. Bitte die Tastatur-Diktierfunktion nutzen.');};
   try{r.start();}catch(x){wRec=null;}
