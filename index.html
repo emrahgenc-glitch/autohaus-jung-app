@@ -1163,13 +1163,25 @@ function parseFahrzeugschein(raw){
     const reihe=['ez','hsn','marke','modell','kraft'].includes(k)?[...anker,...order.filter(r=>!r._anker)]:order;
     for(const r of reihe)if(r[k]){o[k]=r[k];break;}
   }
+  // Abstimmung ueber alle Teile: haeufigste Lesart gewinnt (Zonen-Teile zaehlen doppelt)
+  {const vote=(k,f)=>{const c={};rs.forEach((r,i)=>{if(r[k]&&(!f||f(r))){const key=String(r[k]).toUpperCase();c[key]=c[key]||{v:r[k],n:0};c[key].n+=(i>=1&&i<=3)?2:1;}});
+     const l=Object.values(c).sort((a,b)=>b.n-a.n);if(l.length&&l[0].n>(c[String(o[k]||'').toUpperCase()]||{n:0}).n)o[k]=l[0].v;};
+   if(o.plz){vote('ort',r=>r.plz===o.plz);
+     const c={};parts.forEach((p,i)=>{const m=p.normalize('NFC').match(new RegExp(o.plz+'\\s+([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\\-]{2,24})'));if(m){const k=m[1].toLowerCase();c[k]=c[k]||{v:tcase(m[1]),n:0};c[k].n+=(i>=1&&i<=3)?2:1;}});
+     const l=Object.values(c).sort((a,b)=>b.n-a.n);if(l.length)o.ort=l[0].v;}}
+  {const nk=x=>String(x||'').toUpperCase().replace(/[I|L]/g,'1').replace(/O/g,'0').replace(/[^A-Z0-9]/g,'');
+   const KZ=/^\W*([A-ZÄÖÜ]{1,3})[ \-]{1,2}([A-Z]{1,2})[ \-]{0,2}(\d{1,4})\s?([EH])?\W*$/;
+   {
+     const c={};for(const p of parts){const seen=new Set();for(const l of p.normalize('NFC').split('\n')){const m=l.toUpperCase().match(KZ);if(m&&nk(l).length>=4){const k=m[1]+'-'+m[2]+' '+m[3]+(m[4]||'');if(!seen.has(k)){seen.add(k);c[k]=(c[k]||0)+1;}}}}
+     const best=Object.entries(c).sort((x,y)=>y[1]-x[1])[0];if(best&&(best[1]>=2||/^[A-ZÄÖÜ]{3}-/.test(best[0]))&&(!o.kz||c[best[0]]>(c[o.kz]||0)))o.kz=best[0];else if(!/^[A-ZÄÖÜ]{1,3}-[A-Z]{1,2} \d/.test(o.kz||''))delete o.kz;}
+   if(o.modell){for(const p of parts.slice(1,4)){const hit=p.split('\n').map(x=>x.replace(/^[\W_]+|[\W_]+$/g,'')).find(l=>l.length>=3&&nk(l)===nk(o.modell)&&l!==o.modell.toUpperCase()&&/^I/i.test(l));if(hit){o.modell=tcase(hit);break;}}}}
   if(fm){const nf=fm.slice(4),a=finWmi(nf,o.marke),b=o.fin?finWmi(o.fin,o.marke):{ok:false};
     if(a.ok!==false||!b.ok)o.fin=a.fin;else o.fin=b.fin;}
   else if(o.fin){o.fin=finWmi(o.fin,o.marke).fin;}
   if(o.strasse&&!/(STRA(SS|ß)E|STR\.|WEG|PLATZ|ALLEE|GASSE|RING|DAMM|UFER|HOF|PFAD|STIEG|MARKT|PARK|CHAUSSEE|BERG|TAL|WALD|FELD)/i.test(o.strasse)){delete o.strasse;delete o.plz;delete o.ort;}
   if(o.strasse&&!/[A-ZÄÖÜa-zäöüß]{4,}.*\d/.test(o.strasse)){delete o.strasse;delete o.plz;delete o.ort;}
   {const plaus=x=>x&&x.split(' ').length<=3&&x.split(' ').every(t=>t.length<=12)&&!/^[\W\d]*$/.test(x);
-   if(!plaus(o.modell)){const ml=fzModell(parts.join('\n'),o.marke);if(ml)o.modell=ml;else delete o.modell;}}
+   if(!plaus(o.modell)||(o.marke&&String(o.modell).replace(/[^A-Za-zÄÖÜäöü]/g,'').length<5&&fzModell(parts.join('\n'),o.marke))){const ml=fzModell(parts.join('\n'),o.marke);if(ml)o.modell=ml;else delete o.modell;}}
   delete o._anker;return o;
 }
 function parseFZ1(raw,force){const o0=parseFZ0(raw,force);if(!force)delete o0._anker;return o0;}
@@ -1286,6 +1298,35 @@ async function finNachlesen(w,canvas,words){
   }
   return '';
 }
+async function ocrZonen(w,canvas,lines){
+  const segs=[];
+  for(const L of lines||[]){
+    const ws=(L.words||[]).filter(x=>x.bbox&&String(x.text||'').trim());if(!ws.length)continue;
+    ws.sort((a,b)=>a.bbox.x0-b.bbox.x0);
+    const h=L.bbox.y1-L.bbox.y0;let cur=[ws[0]];
+    for(let i=1;i<ws.length;i++){if(ws[i].bbox.x0-ws[i-1].bbox.x1>h*0.7||/^[|\]\[=]+$/.test(ws[i].text)||/^[|\]\[=]+$/.test(ws[i-1].text)){segs.push(cur);cur=[];}cur.push(ws[i]);}
+    segs.push(cur);
+  }
+  const out=[];
+  await w.setParameters({tessedit_pageseg_mode:'7'});
+  for(const sg of segs){
+    const x0=Math.min(...sg.map(x=>x.bbox.x0)),x1=Math.max(...sg.map(x=>x.bbox.x1)),y0=Math.min(...sg.map(x=>x.bbox.y0)),y1=Math.max(...sg.map(x=>x.bbox.y1));
+    const h=y1-y0,wd=x1-x0,txt0=sg.map(x=>x.text).join(' '),c0=sg.reduce((a,x)=>a+x.confidence,0)/sg.length;
+    let text=txt0;
+    if(h>=9&&h<=140&&wd>=24){
+      const pad=Math.round(h*0.35),sx=Math.max(0,x0-pad),sy=Math.max(0,y0-pad),sw=Math.min(canvas.width,x1+pad)-sx,sh=Math.min(canvas.height,y1+pad)-sy;
+      const sc=Math.max(1,Math.min(3,80/h));
+      const o=document.createElement('canvas');o.width=Math.round(sw*sc);o.height=Math.round(sh*sc);const c=o.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,o.width,o.height);c.filter='grayscale(1) contrast(1.6)';c.drawImage(canvas,sx,sy,sw,sh,0,0,o.width,o.height);
+      const r=await w.recognize(o);const t=r.data.text.replace(/\n+/g,' ').trim();
+      if(t&&r.data.confidence>=c0)text=t;
+    }
+    out.push({x:(x0+x1)/2,y:(y0+y1)/2,t:text});
+  }
+  const W=canvas.width,bands=[[],[],[]];
+  for(const s of out){bands[Math.min(2,Math.floor(s.x/W*3))].push(s);}
+  return bands.map(b=>b.sort((p,q)=>p.y-q.y).map(s=>s.t).join('\n'));
+}
+
 async function ocrAuto(canvas,msg){
   const w=await ocrWorker(m=>{if(m.status==='recognizing text'&&msg)msg(Math.round(m.progress*100));});
   try{
@@ -1295,10 +1336,12 @@ async function ocrAuto(canvas,msg){
       await w.setParameters({tessedit_pageseg_mode:'6'});let best=null;
       for(const deg of [0,270,90,180]){
         const c=rotCanvas(canvas,deg);const q=await w.recognize(c);const g=ocrGood(q);
-        if(!best||g>best.g)best={g,deg,c,text:q.data.text,words:q.data.words};if(g>=5)break;
+        if(!best||g>best.g)best={g,deg,c,text:q.data.text,words:q.data.words,lines:q.data.lines};if(g>=5)break;
       }
       if(best){t=best.text;use=best.c;best.words=best.words||[];}
       if(schein(t)||best&&best.g>=3){t=best.text;let fin=await finNachlesen(w,use,best.words);
+        try{const zb=await ocrZonen(w,use,best.lines);zb.forEach(b=>{if(b)t+='\f'+b;});}catch(e){}
+        await w.setParameters({tessedit_pageseg_mode:'6'});
         const n=3,ov=Math.round(use.width*0.03);
         for(let i=0;i<n;i++){
           const x0=Math.max(0,Math.round(use.width*i/n)-ov),x1=Math.min(use.width,Math.round(use.width*(i+1)/n)+ov);
