@@ -2931,9 +2931,9 @@ function wSum(d){const net=Math.round((d.pos||[]).reduce((a,p)=>a+wNet(p),0)*100
 const wRahmen=d=>Math.max(+d.grenze||0,...(d.freig||[]).map(x=>+x.betrag||0));
 const wNum=x=>parseFloat(String(x||'').replace(',','.'));
 function wCfgSave(){const f=firm(S.cur||'j');f.wsatz=wNum(val('w_satz'))||0;f.waufs=wNum(val('w_aufs'))||0;save();render();}
-function wNew(){wNeu=true;wId=null;render();}
+function wNew(){wNeu=true;wId=null;wDraft=null;render();}
 function wOpen(id){wId=id;wNeu=false;render();}
-function wBack(){wId=null;wNeu=false;kfzPre=null;render();}
+function wBack(){wId=null;wNeu=false;kfzPre=null;wDraft=null;render();}
 function wReadHead(d){
   if(d.intern){d.text=val('w_text');d.bem=val('w_bem');return;}
   d.buyer=readContact('w_');
@@ -2946,7 +2946,7 @@ function wCreate(){
   if(!val('w_kz')&&!val('w_marke')){alert('Bitte Kennzeichen oder Marke eintragen.');return;}
   const fid=S.cur||'j',d={id:uid(),type:'werkauftrag',fid,no:nextNo('WA',fid),date:today(),pos:[],freig:[],buyer:{},veh:{}};
   d.veh.id='wk'+d.id;wReadHead(d);storeContact(d.buyer);
-  S.docs.push(d);wNeu=false;kfzPre=null;wId=d.id;save();render();
+  S.docs.push(d);wNeu=false;kfzPre=null;wDraft=null;wId=d.id;save();render();
 }
 function wSaveHead(){const d=wCur();if(!d||wErl(d))return;wReadHead(d);if(!d.intern)storeContact(d.buyer);save();render();}
 function wTyp(){const t=val('w_ptyp'),f=firm(S.cur||'j');$('w_peinh').value=WPE[t]||'Stk.';if(t==='arbeit'&&+f.wsatz>0)$('w_ppreis').value=f.wsatz;$('w_pekw').style.display=t==='teil'?'':'none';}
@@ -3048,13 +3048,13 @@ function wEditorI(d){
 }
 function wEditor(){
   if(!wNeu){const x=wCur();if(x&&x.intern)return wEditorI(x);}
-  const d=wNeu?{buyer:kfzPre?Object.assign({},kfzPre.kundeD):{},veh:kfzPre?{kz:kfzPre.kz,fin:kfzPre.fin,marke:kfzPre.marke,modell:kfzPre.modell,km:'',ez:kfzPre.ez,hu:kfzPre.hu}:{},pos:[],freig:[],pf:'ka'}:wCur();
+  const d=wNeu&&wDraft?{buyer:wDraft.buyer,veh:wDraft.veh,text:wDraft.text,grenze:wDraft.grenze||'',pos:[],freig:[],pf:'ka'}:wNeu?{buyer:kfzPre?Object.assign({},kfzPre.kundeD):{},veh:kfzPre?{kz:kfzPre.kz,fin:kfzPre.fin,marke:kfzPre.marke,modell:kfzPre.modell,km:'',ez:kfzPre.ez,hu:kfzPre.hu}:{},pos:[],freig:[],pf:'ka'}:wCur();
   if(!d){wId=null;wNeu=false;return werkstatt();}
   const ro=!!d.reId,v=d.veh||{},sm=wSum(d),ra=wRahmen(d),f=firm(d.fid||S.cur||'j');
   const ueber=!wNeu&&d.pf!=='rw'&&ra>0&&sm.brutto>ra+0.005;
   const dis=ro?' disabled':'';
   return `<div class="card"><div class="row" style="margin:0 0 10px"><button class="b s sm" onclick="wBack()">Zurück zur Liste</button></div>
-  <h2>${wNeu?'Neuer Werkstattauftrag':'Werkstattauftrag '+d.no}${ro?' <span class="hint">· abgerechnet mit '+esc(d.reNo)+', nicht mehr änderbar</span>':''}</h2>
+  ${wNeu&&wDraft?`<div class="card" style="background:#fff6e5;border:1px solid #e8890c"><b>Entwurf aus Ihrem Text.</b> Bitte alles mit dem Gesagten vergleichen und ergänzen, gespeichert ist noch nichts.<ul style="margin:6px 0 0 18px">${wDraft.hinweis.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul></div>`:''}<h2>${wNeu?'Neuer Werkstattauftrag':'Werkstattauftrag '+d.no}${ro?' <span class="hint">· abgerechnet mit '+esc(d.reNo)+', nicht mehr änderbar</span>':''}</h2>
   ${ro?'':contactPick('w_')}<fieldset style="border:0;padding:0;margin:0"${dis}>
   <h3>Kunde</h3>${contactFields('w_',d.buyer)}
   <h3>Fahrzeug des Kunden</h3>${ro?'':`<div class="row" style="margin:0 0 8px"><label style="margin:0">Fahrzeugschein scannen, fotografieren, hierher ziehen oder mit Strg+V einfügen<input type="file" accept="image/*,application/pdf" onchange="wScan(this.files[0])"></label><button class="b s" type="button" onclick="kfzAuto()">Bekanntes Fahrzeug suchen</button></div><div id="w_kfzinfo" class="hint"></div>`}<div class="g">${F('w_kz','Kennzeichen',v.kz,'text','onchange="kfzAuto()"')}${F('w_marke','Marke',v.marke)}${F('w_modell','Modell',v.modell)}${F('w_fin','FIN',v.fin,'text','onchange="kfzAuto()"')}${F('w_km','Kilometerstand',v.km)}${F('w_ez','Erstzulassung',v.ez,'date')}${F('w_hu','HU bis',v.hu)}</div>
@@ -3144,6 +3144,56 @@ function kalkSave(id){const v=S.vehicles.find(x=>x.id===id);if(!v)return;v.kalk=
     else if($('w_kfzinfo')){e.preventDefault();wScan(f[0]);}
   });
 })();
+
+// ---------- Auftrag per Text oder Sprache ----------
+let wDraft=null;
+function wParse(txt){
+  let t=String(txt||'').replace(/\s+/g,' ').trim(),rest=t;const cut=r=>{rest=rest.replace(r,' ');};
+  const o={buyer:{},veh:{},text:'',grenze:0,hinweis:[]};
+  // Fahrzeug: bekanntes Kennzeichen oder FIN im Text
+  const nt=kfzNorm(t);let k=kfzAll().find(x=>(x.kz&&kfzNorm(x.kz).length>=4&&nt.includes(kfzNorm(x.kz)))||(x.fin&&nt.includes(kfzNorm(x.fin))));
+  let m=t.match(/\b([A-ZÄÖÜ]{1,3})[\s-]{1,2}([A-Z]{1,2})[\s-]{0,2}(\d{1,4})\s?([EH])?(?![A-Za-z0-9])/);
+  if(k){o.veh={kz:k.kz,fin:k.fin,marke:k.marke,modell:k.modell,ez:k.ez,hu:k.hu};o.buyer=Object.assign({},k.kundeD);o.hinweis.push('Bekanntes Fahrzeug '+k.kz+' ('+k.auf.length+' frühere Aufträge), Kundendaten übernommen.');
+    if(k.kz)cut(new RegExp(k.kz.replace(/[^A-Za-z0-9]/g,'').split('').join('[\\s-]*'),'i'));}
+  else if(m){o.veh.kz=(m[1]+'-'+m[2]+' '+m[3]+(m[4]||'')).toUpperCase();cut(m[0]);}
+  // Marke / Modell
+  if(!o.veh.marke)for(const mk of Object.keys(FZMODELLE)){const md=fzModell(t,mk);if(md){o.veh.marke=tcase(mk);o.veh.modell=md;cut(new RegExp('\\b'+md.replace(/[^A-Za-z0-9 ]/g,'.')+'\\b','i'));break;}}
+  if(o.veh.marke)cut(new RegExp('\\b'+(o.veh.marke==='Volkswagen'?'(VW|Volkswagen)':o.veh.marke)+'\\b','i'));
+  // km, Preisrahmen, Telefon
+  m=t.match(/(\d{1,3}(?:[.\s]\d{3})+|\d{3,6})\s?(?:km|kilometer)\b/i);if(m){o.veh.km=m[1].replace(/[.\s]/g,'');cut(m[0]);}
+  m=t.match(/(?:bis|maximal|max\.?|höchstens|nicht mehr als)\s*(\d+(?:[.,]\d+)?)\s*(?:€|euro|eur)/i);if(m){o.grenze=wNum(m[1]);cut(m[0]);o.hinweis.push('Preisrahmen '+eur(o.grenze)+' brutto gesetzt.');}
+  m=rest.match(/(?:\+?49|0)[\d\s\/-]{7,}\d/);if(m&&!o.buyer.tel){o.buyer.tel=m[0].trim();cut(m[0]);}
+  // Kunde: bekannter Kontakt, sonst "Herr/Frau Name"
+  if(!o.buyer.name){
+    const low=t.toLowerCase();
+    const c=(S.contacts||[]).find(x=>x.name&&x.name.split(/[\s,]+/).filter(w=>w.length>2).some(w=>new RegExp('(^|[^a-zäöüß])'+w.toLowerCase()+'([^a-zäöüß]|$)').test(low))&&x.name.split(/[\s,]+/).filter(w=>w.length>2).filter(w=>low.includes(w.toLowerCase())).length>=Math.min(2,x.name.split(/[\s,]+/).filter(w=>w.length>2).length));
+    if(c){o.buyer=Object.assign({},c);delete o.buyer.id;o.hinweis.push('Kunde '+c.name+' aus den Kontakten übernommen.');c.name.split(/[\s,]+/).filter(w=>w.length>2).forEach(w=>cut(new RegExp('\\b'+w+'\\b','i')));}
+    else{m=t.match(/\b(?:Herr|Frau|Familie|Firma)\s+([A-ZÄÖÜ][\wäöüß-]+(?:\s+[A-ZÄÖÜ][\wäöüß-]+)?)/);
+      if(m){o.buyer.name=(/^Familie/.test(m[0])?'Familie ':'')+m[1];cut(m[0]);}
+      else{m=t.match(/^([A-ZÄÖÜ][\wäöüß-]+\s+[A-ZÄÖÜ][\wäöüß-]+)\s*[,;:]/);if(m){o.buyer.name=m[1];cut(m[0]);}}}
+  }
+  if(o.buyer.name&&!o.buyer.tel&&/^(0|\+)/.test('')){}
+  rest=rest.replace(/\b(Telefon|Tel|Handy|Mobil)\b\.?:?/gi,' ').replace(/\b(Kunde|Kundin|kommt|hat|mit|dem|der|den|Auto|Fahrzeug|Kennzeichen|ein|neuer Auftrag|Auftrag|bitte|möchte|will)\b/gi,' ').replace(/\s*[,;:]\s*/g,', ').replace(/\s+/g,' ').replace(/^[,\s.]+|[,\s.]+$/g,'').replace(/(, )+/g,', ');
+  o.text=rest.length>=3?rest.charAt(0).toUpperCase()+rest.slice(1):t;
+  if(!o.buyer.name)o.hinweis.push('Kundenname nicht erkannt, bitte eintragen.');
+  if(!o.veh.kz&&!o.veh.marke)o.hinweis.push('Weder Kennzeichen noch Marke erkannt, bitte eintragen.');
+  return o;
+}
+function wErzaehlen(){
+  const t=val('w_erz');if(!t.trim()){alert('Bitte erst den Auftrag eintippen oder diktieren.');return;}
+  wDraft=wParse(t);wNeu=true;wId=null;kfzPre=null;render();
+}
+let wRec=null;
+function wDiktat(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition,b=$('w_mic');
+  if(!SR){alert('Diktieren geht in diesem Programm nicht. Am Handy nutzen Sie bitte die Mikrofon-Taste der Tastatur.');return;}
+  if(wRec){wRec.stop();return;}
+  const r=new SR();r.lang='de-DE';r.interimResults=false;r.continuous=true;wRec=r;if(b)b.textContent='Aufnahme beenden';
+  r.onresult=e=>{let x='';for(let i=e.resultIndex;i<e.results.length;i++)x+=e.results[i][0].transcript+' ';const a=$('w_erz');if(a)a.value=(a.value+' '+x).trim();};
+  r.onend=()=>{wRec=null;const b2=$('w_mic');if(b2)b2.textContent='Diktieren';};
+  r.onerror=e=>{wRec=null;const b2=$('w_mic');if(b2)b2.textContent='Diktieren';if(e.error==='not-allowed'||e.error==='service-not-allowed')alert('Kein Zugriff auf das Mikrofon. Bitte die Tastatur-Diktierfunktion nutzen.');};
+  try{r.start();}catch(x){wRec=null;}
+}
 let kfzPre=null;
 const kfzNorm=x=>String(x||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 function kfzAll(){
@@ -3201,6 +3251,7 @@ function werkstatt(){
   const c=S.cur||'j',f=firm(c),l=wAll().slice().reverse(),m=today().slice(0,7);
   const re=DF().filter(d=>d.type==='werkrechnung'&&!d.storniert),off=re.reduce((a,d)=>a+Math.max(0,offen(d)),0),um=re.filter(d=>String(d.date).startsWith(m)).reduce((a,d)=>a+wSum(d).net,0);
   return `<div class="kpis"><div class="kpi"><b>${l.filter(d=>!wErl(d)).length}</b><span>Offene Aufträge</span></div><div class="kpi"><b>${eur(off)}</b><span>Offene Werkstattrechnungen</span></div><div class="kpi"><b>${eur(um)}</b><span>Netto-Umsatz Werkstatt diesen Monat</span></div></div>
+  <div class="card"><h2>Auftrag erzählen</h2><label>Einfach sagen oder schreiben, was der Kunde möchte (Name, Fahrzeug, Kennzeichen, Arbeiten, Preisrahmen)<textarea id="w_erz" style="min-height:70px" placeholder="z. B. Herr Meier, Golf, GER-AB 12, 140000 km, Ölwechsel und Bremsen vorne, bis 400 Euro, Tel. 0171 1234567"></textarea></label><div class="row"><button class="b" onclick="wErzaehlen()">Entwurf erstellen</button><button class="b s" id="w_mic" type="button" onclick="wDiktat()">Diktieren</button></div><p class="hint">Das Programm erkennt Name, Fahrzeug, Kennzeichen, km, Telefon und Preisrahmen und füllt den Auftrag vor. Es wird nichts gespeichert, bevor Sie „Auftrag anlegen“ drücken.</p></div>
   <div class="card"><h2>Werkstatt</h2><div class="row" style="margin:0 0 10px"><button class="b" onclick="wNew()">Neuer Auftrag</button></div>
   <table><tr><th>Auftrag</th><th>Kunde</th><th>Fahrzeug</th><th>Stand</th><th style="text-align:right">Summe brutto</th><th></th></tr>
   ${l.map(d=>`<tr><td>${esc(d.no)}<div class="hint" style="margin:0">${dt(d.date)}</div></td><td>${d.intern?'<i>intern</i>':esc(d.buyer.name)}</td><td>${esc([d.veh.kz,d.veh.marke,d.veh.modell].filter(Boolean).join(' '))}</td><td>${d.intern?(d.gebucht?'Kosten gebucht':d.fertig?'<span style="color:var(--ok)">fertig, Kosten nicht gebucht</span>':'in Arbeit'):d.reId?'abgerechnet ('+esc(d.reNo)+')':d.fertig?'<span style="color:var(--ok)">fertig, Rechnung fehlt</span>':'in Arbeit'}</td><td style="text-align:right">${d.intern?eur(wSum(d).net)+' netto':eur(wSum(d).brutto)}</td><td><button class="b sm" onclick="wOpen('${d.id}')">Öffnen</button></td></tr>`).join('')||'<tr><td colspan="6" class="hint">Noch keine Werkstattaufträge.</td></tr>'}</table>
