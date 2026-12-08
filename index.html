@@ -2727,7 +2727,7 @@ const wNum=x=>parseFloat(String(x||'').replace(',','.'));
 function wCfgSave(){const f=firm(S.cur||'j');f.wsatz=wNum(val('w_satz'))||0;f.waufs=wNum(val('w_aufs'))||0;save();render();}
 function wNew(){wNeu=true;wId=null;render();}
 function wOpen(id){wId=id;wNeu=false;render();}
-function wBack(){wId=null;wNeu=false;render();}
+function wBack(){wId=null;wNeu=false;kfzPre=null;render();}
 function wReadHead(d){
   if(d.intern){d.text=val('w_text');d.bem=val('w_bem');return;}
   d.buyer=readContact('w_');
@@ -2740,7 +2740,7 @@ function wCreate(){
   if(!val('w_kz')&&!val('w_marke')){alert('Bitte Kennzeichen oder Marke eintragen.');return;}
   const fid=S.cur||'j',d={id:uid(),type:'werkauftrag',fid,no:nextNo('WA',fid),date:today(),pos:[],freig:[],buyer:{},veh:{}};
   d.veh.id='wk'+d.id;wReadHead(d);storeContact(d.buyer);
-  S.docs.push(d);wNeu=false;wId=d.id;save();render();
+  S.docs.push(d);wNeu=false;kfzPre=null;wId=d.id;save();render();
 }
 function wSaveHead(){const d=wCur();if(!d||wErl(d))return;wReadHead(d);if(!d.intern)storeContact(d.buyer);save();render();}
 function wTyp(){const t=val('w_ptyp'),f=firm(S.cur||'j');$('w_peinh').value=WPE[t]||'Stk.';if(t==='arbeit'&&+f.wsatz>0)$('w_ppreis').value=f.wsatz;$('w_pekw').style.display=t==='teil'?'':'none';}
@@ -2842,7 +2842,7 @@ function wEditorI(d){
 }
 function wEditor(){
   if(!wNeu){const x=wCur();if(x&&x.intern)return wEditorI(x);}
-  const d=wNeu?{buyer:{},veh:{},pos:[],freig:[],pf:'ka'}:wCur();
+  const d=wNeu?{buyer:kfzPre?Object.assign({},kfzPre.kundeD):{},veh:kfzPre?{kz:kfzPre.kz,fin:kfzPre.fin,marke:kfzPre.marke,modell:kfzPre.modell,km:'',ez:kfzPre.ez,hu:kfzPre.hu}:{},pos:[],freig:[],pf:'ka'}:wCur();
   if(!d){wId=null;wNeu=false;return werkstatt();}
   const ro=!!d.reId,v=d.veh||{},sm=wSum(d),ra=wRahmen(d),f=firm(d.fid||S.cur||'j');
   const ueber=!wNeu&&d.pf!=='rw'&&ra>0&&sm.brutto>ra+0.005;
@@ -2851,7 +2851,7 @@ function wEditor(){
   <h2>${wNeu?'Neuer Werkstattauftrag':'Werkstattauftrag '+d.no}${ro?' <span class="hint">· abgerechnet mit '+esc(d.reNo)+', nicht mehr änderbar</span>':''}</h2>
   ${ro?'':contactPick('w_')}<fieldset style="border:0;padding:0;margin:0"${dis}>
   <h3>Kunde</h3>${contactFields('w_',d.buyer)}
-  <h3>Fahrzeug des Kunden</h3><div class="g">${F('w_kz','Kennzeichen',v.kz)}${F('w_marke','Marke',v.marke)}${F('w_modell','Modell',v.modell)}${F('w_fin','FIN',v.fin)}${F('w_km','Kilometerstand',v.km)}${F('w_ez','Erstzulassung',v.ez,'date')}${F('w_hu','HU bis',v.hu)}</div>
+  <h3>Fahrzeug des Kunden</h3>${ro?'':`<div class="row" style="margin:0 0 8px"><label style="margin:0">Fahrzeugschein scannen oder fotografieren<input type="file" accept="image/*,application/pdf" onchange="wScan(this.files[0])"></label><button class="b s" type="button" onclick="kfzAuto()">Bekanntes Fahrzeug suchen</button></div><div id="w_kfzinfo" class="hint"></div>`}<div class="g">${F('w_kz','Kennzeichen',v.kz,'text','onchange="kfzAuto()"')}${F('w_marke','Marke',v.marke)}${F('w_modell','Modell',v.modell)}${F('w_fin','FIN',v.fin,'text','onchange="kfzAuto()"')}${F('w_km','Kilometerstand',v.km)}${F('w_ez','Erstzulassung',v.ez,'date')}${F('w_hu','HU bis',v.hu)}</div>
   <h3>Auftrag</h3><label>Kundenwunsch / Beschwerde / Arbeiten<textarea id="w_text" style="min-height:90px">${esc(d.text||'')}</textarea></label>
   <div class="g" style="margin-top:8px">${SEL('w_pf','Preisform',Object.entries(WPF),d.pf||'ka')}${F('w_grenze','Preisrahmen brutto in EUR (bis hierhin ohne Rückfrage)',d.grenze||'','number','step="0.01"')}${SEL('w_alt','Ausgetauschte Altteile',[['','nicht festgelegt'],['mit','Kunde nimmt sie mit'],['ent','Entsorgung durch uns']],d.alt||'')}${F('w_bem','Interne Notiz (nicht auf dem Auftrag)',d.bem||'')}</div></fieldset>
   ${wNeu?`<div class="row"><button class="b" onclick="wCreate()">Auftrag anlegen</button></div><p class="hint">Positionen, Freigaben und die Rechnung folgen nach dem Anlegen.</p>`:`
@@ -2865,6 +2865,58 @@ function wEditor(){
   <div class="row" style="margin-top:14px"><button class="b s" onclick="wReadHead(wCur());save();openDoc(wCur().id)">Auftrag drucken / ansehen</button>
   ${ro?`<button class="b" onclick="openDoc('${d.reId}')">Rechnung ${esc(d.reNo)} öffnen</button>`:`<button class="b s" onclick="wFertig()">${d.fertig?'Fertigmeldung zurücknehmen ('+dt(d.fertig)+')':'Arbeit fertig melden'}</button><button class="b" onclick="wRechnung('${d.id}')">Rechnung erstellen</button>`}</div>`}</div>`;
 }
+
+// ---------- Kundenfahrzeuge (aus den Werkstattaufträgen abgeleitet) ----------
+let kfzPre=null;
+const kfzNorm=x=>String(x||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+function kfzAll(){
+  const m=new Map();
+  for(const d of wAll()){
+    if(d.intern||!d.veh)continue;const v=d.veh,fin=kfzNorm(v.fin),kz=kfzNorm(v.kz);
+    const key=fin||kz;if(!key)continue;
+    let k=m.get(key);if(!k&&fin&&kz){for(const [kk,x] of m)if(x.kz&&kfzNorm(x.kz)===kz&&!x.fin){k=x;m.delete(kk);m.set(key,k);break;}}
+    if(!k){k={key,auf:[]};m.set(key,k);}
+    k.auf.push(d);
+  }
+  return [...m.values()].map(k=>{
+    const a=k.auf.slice().sort((x,y)=>String(x.date).localeCompare(String(y.date))||String(x.no).localeCompare(String(y.no)));const l=a[a.length-1];
+    const pick=f=>{for(let i=a.length-1;i>=0;i--){const x=a[i].veh[f];if(x)return x;}return '';};
+    return{key:k.key,auf:a,kz:pick('kz'),fin:pick('fin'),marke:pick('marke'),modell:pick('modell'),km:pick('km'),ez:pick('ez'),hu:pick('hu'),kunde:(l.buyer&&l.buyer.name)||'',kundeD:l.buyer||{}};
+  }).sort((x,y)=>String(y.auf[y.auf.length-1].date).localeCompare(String(x.auf[x.auf.length-1].date)));
+}
+function kfzFind(kz,fin){
+  const f=kfzNorm(fin),z=kfzNorm(kz);if(!f&&!z)return null;
+  const all=kfzAll();return all.find(k=>f&&kfzNorm(k.fin)===f)||all.find(k=>z&&kfzNorm(k.kz)===z)||null;
+}
+function kfzAuto(){
+  const k=kfzFind(val('w_kz'),val('w_fin'));const e=$('w_kfzinfo');if(!k){if(e)e.innerHTML='';return;}
+  const put=(id,v)=>{const x=$(id);if(x&&v&&!x.value)x.value=v;};
+  put('w_kz',k.kz);put('w_fin',k.fin);put('w_marke',k.marke);put('w_modell',k.modell);put('w_km',k.km);put('w_ez',k.ez);put('w_hu',k.hu);
+  if($('w_name')&&!val('w_name')){for(const f of ['typ','name','strasse','plz','ort','tel','email','ausweis','ustid','hrb'])if($('w_'+f)&&k.kundeD[f])$('w_'+f).value=k.kundeD[f];}
+  if(e)e.innerHTML='Bekanntes Fahrzeug, '+k.auf.length+' frühere(r) Auftrag/Aufträge: '+k.auf.map(d=>esc(d.no)+' ('+dt(d.date)+')').join(', ')+'. Fehlende Felder wurden ergänzt. Bitte den Kilometerstand aktualisieren.';
+}
+async function wScan(f){
+  if(!f)return;const e=$('w_kfzinfo');const msg=m=>{if(e)e.textContent=m;};
+  try{
+    msg('Lese '+f.name+' …');const{canvas,text}=await fileToCanvas(f);let t=text;
+    if(!t){msg('Erkenne Text, das dauert etwa 10 bis 40 Sekunden …');const w=await ocrWorker(m=>{if(m.status==='recognizing text')msg('Erkenne Text … '+Math.round(m.progress*100)+' %');});t=(await w.recognize(canvas)).data.text;await w.terminate();}
+    const o=parseFahrzeugschein(t);const put=(id,v)=>{const x=$(id);if(x&&v){x.value=v;x.style.outline='2px solid #e8890c';}};
+    put('w_kz',o.kz);put('w_fin',o.fin);put('w_marke',o.marke);put('w_modell',o.modell);put('w_ez',o.ez);
+    msg(o.fin||o.kz?'Fahrzeugschein gelesen. Bitte die orange markierten Felder mit dem Original vergleichen.':'Im Dokument wurden keine Fahrzeugdaten erkannt.');
+    kfzAuto();
+  }catch(x){msg('Fehler: '+(x.message||x));}
+}
+function kfzNeuAuftrag(key){const k=kfzAll().find(x=>x.key===key);if(!k)return;kfzPre=k;wNeu=true;wId=null;render();}
+function kfzCard(){
+  const l=kfzAll();if(!l.length)return '';
+  const ym=today().slice(0,7),in2=new Date();in2.setMonth(in2.getMonth()+2);const lim=in2.toISOString().slice(0,7);
+  const huC=h=>{if(!/^\d{4}-\d{2}$/.test(h||''))return esc(h||'');const t=h.slice(5,7)+'/'+h.slice(0,4);return h<ym?'<b style="color:var(--wa)">'+t+' überfällig</b>':h<=lim?'<b style="color:#c06a00">'+t+' bald fällig</b>':t;};
+  return `<div class="card"><h3>Kundenfahrzeuge (${l.length})</h3><p class="hint">Aus den Werkstattaufträgen abgeleitet. Ein Fahrzeug wird über FIN oder Kennzeichen wiedererkannt.</p>
+  <table><tr><th>Kennzeichen</th><th>Fahrzeug</th><th>Kunde</th><th>HU</th><th>Aufträge</th><th></th></tr>
+  ${l.map(k=>`<tr><td>${esc(k.kz)}</td><td>${esc((k.marke+' '+k.modell).trim())}<div class="hint" style="margin:0">${esc(k.fin)}${k.km?' · '+esc(k.km)+' km':''}</div></td><td>${esc(k.kunde)}</td><td>${huC(k.hu)}</td>
+  <td>${k.auf.slice().reverse().map(d=>`<a href="#" onclick="wOpen('${d.id}');return false">${esc(d.no)}</a> ${dt(d.date)}${d.reId?' · abgerechnet':d.fertig?' · fertig':' · in Arbeit'}`).join('<br>')}</td>
+  <td><button class="b sm" onclick="kfzNeuAuftrag('${k.key}')">Neuer Auftrag</button></td></tr>`).join('')}</table></div>`;
+}
 function werkstatt(){
   if(wNeu||wId)return wEditor();
   const c=S.cur||'j',f=firm(c),l=wAll().slice().reverse(),m=today().slice(0,7);
@@ -2874,6 +2926,7 @@ function werkstatt(){
   <table><tr><th>Auftrag</th><th>Kunde</th><th>Fahrzeug</th><th>Stand</th><th style="text-align:right">Summe brutto</th><th></th></tr>
   ${l.map(d=>`<tr><td>${esc(d.no)}<div class="hint" style="margin:0">${dt(d.date)}</div></td><td>${d.intern?'<i>intern</i>':esc(d.buyer.name)}</td><td>${esc([d.veh.kz,d.veh.marke,d.veh.modell].filter(Boolean).join(' '))}</td><td>${d.intern?(d.gebucht?'Kosten gebucht':d.fertig?'<span style="color:var(--ok)">fertig, Kosten nicht gebucht</span>':'in Arbeit'):d.reId?'abgerechnet ('+esc(d.reNo)+')':d.fertig?'<span style="color:var(--ok)">fertig, Rechnung fehlt</span>':'in Arbeit'}</td><td style="text-align:right">${d.intern?eur(wSum(d).net)+' netto':eur(wSum(d).brutto)}</td><td><button class="b sm" onclick="wOpen('${d.id}')">Öffnen</button></td></tr>`).join('')||'<tr><td colspan="6" class="hint">Noch keine Werkstattaufträge.</td></tr>'}</table>
   <p class="hint">Der Auftrag hält fest, was gemacht werden soll, und bis zu welchem Preis. Mehrkosten über dem Preisrahmen werden im Freigabe-Protokoll festgehalten. Die Rechnung entsteht aus dem Auftrag, wird unveränderlich gespeichert und hat eine eigene Nummer (WR). Zahlungen buchen Sie unter Belege. Die Texte sind ein Entwurf, bitte vor dem Einsatz vom Steuerberater und Rechtsanwalt prüfen lassen.</p></div>
+  ${kfzCard()}
   <div class="card"><h3>Werkstatt-Einstellungen (${esc(f.firma)})</h3><div class="g">${F('w_satz','Stundenverrechnungssatz netto (EUR je Std.)',f.wsatz||'','number','step="0.01"')}${F('w_aufs','Teile-Aufschlag auf Einkaufspreis (%)',f.waufs||'','number','step="0.1"')}</div>
   <div class="row"><button class="b s" onclick="wCfgSave()">Speichern</button></div><p class="hint">Beide Felder sind leer, bis Sie Ihren eigenen Wert eintragen. Der Satz wird bei Arbeitspositionen vorgeschlagen, der Aufschlag nur, wenn Sie bei einem Teil den Einkaufspreis angeben und keinen Verkaufspreis.</p></div>`;
 }
