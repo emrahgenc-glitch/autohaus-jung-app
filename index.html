@@ -757,8 +757,8 @@ function dxRender(){
       act=`<div class="g">${SEL('dx_art_'+i,'Kostenart',KARTEN.map(k=>[k,k]),kbArtGuess({subject:x.lief||''},{name:r.f.name+' '+(x.lief||'')}))}${F('dx_txt_'+i,'Beschreibung',r.f.name.replace(/\.[a-z0-9]+$/i,''))}${F('dx_lief_'+i,'Lieferant',x.lief||'')}${F('dx_rnr_'+i,'Belegnummer',x.rnr||'')}${F('dx_b_'+i,'Betrag netto EUR',x.netto||'','number','step="0.01"')}${F('dx_ust_'+i,'USt %',x.ust!=null?x.ust:19,'number','step="0.1"')}</div>
       <div class="row"><button class="b sm" onclick="dxBuchen(${i})">Als Fahrzeugkosten buchen</button>${v&&v.ankaufDoc?` <button class="b s sm" onclick="dxNachtragR(${i})">Als Einkaufsrechnung zum Ankauf nachtragen</button>`:''}</div>`;
     }else if(x.art==='Fahrzeugschein'||x.art==='Zulassungsbescheinigung Teil II'){
-      det=row('FIN',x.fin)+row('Kennzeichen',x.kz)+(x.fz?row('Marke / Modell',[x.fz.marke,x.fz.modell].filter(Boolean).join(' '))+row('Erstzulassung',x.fz.ez?dt(x.fz.ez):'')+row('HSN / TSN',x.fz.hsn)+row('Leistung',x.fz.kw?x.fz.kw+' kW':''):'');
-      act=`<div class="row">${v&&x.fz?`<button class="b sm" onclick="dxAbgleich(${i})">Mit Fahrzeug abgleichen</button>`:''}${!v&&x.fz?`<button class="b sm" onclick="dxNeuFz(${i})">Neues Fahrzeug im Ankauf vorbefüllen</button>`:''}</div>`;
+      det=row('FIN',x.fin)+row('Kennzeichen',x.kz)+(x.fz?row('Marke / Modell',[x.fz.marke,x.fz.modell].filter(Boolean).join(' '))+row('Erstzulassung',x.fz.ez?dt(x.fz.ez):'')+row('HSN / TSN',x.fz.hsn)+row('Leistung',x.fz.kw?x.fz.kw+' kW':'')+row('Kraftstoff',x.fz.kraft)+row('Farbe',x.fz.farbe)+row('Nächste HU',x.fz.hu?x.fz.hu.slice(5,7)+'/'+x.fz.hu.slice(0,4):'')+row('Halter',x.fz.halter)+row('Anschrift',[x.fz.strasse,[x.fz.plz,x.fz.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')):'');
+      act=`<div class="row">${v&&x.fz?`<button class="b sm" onclick="dxAbgleich(${i})">Mit Fahrzeug abgleichen</button>`:''}${!v&&x.fz?`<button class="b sm" onclick="dxNeuFz(${i})">Neues Fahrzeug im Ankauf vorbefüllen</button>`:''}${x.fz&&x.fz.halter?`<button class="b s sm" onclick="dxKunde(${i})">Halter als Kunden speichern</button>`:''}${v&&x.fz&&x.fz.hu?`<button class="b s sm" onclick="dxHuFz(${i})">HU-Datum beim Fahrzeug eintragen</button>`:''}</div>`;
     }else if(x.art==='TÜV / HU-Bericht'){
       det=row('FIN',x.fin)+row('Kennzeichen',x.kz)+row('Prüfdatum',x.pdat?dt(x.pdat):'')+row('Ergebnis',x.mangel)+row('Kilometerstand',x.km);
       act=`<div class="g">${F('dx_hu_'+i,'HU gültig bis'+(x.huSchaetz?' (aus Prüfdatum geschätzt, bitte prüfen)':''),x.hu||'','month')}</div><div class="row"><button class="b sm" onclick="dxHU(${i})">HU-Datum beim Fahrzeug eintragen</button></div>`;
@@ -799,6 +799,17 @@ async function dxNachtragR(i){
   const r=DX.res[i],v=S.vehicles.find(y=>y.id===r.vid);if(!v)return;
   const rnr=val('dx_rnr_'+i)||r.x.rnr;
   if(dxNachtragCore(v,rnr,r.x.rdat,r.x.brutto)){r.done.msg='Beim Ankauf nachgetragen';await dxAkte(i,true);dxRender();}
+}
+function dxKunde(i){
+  const r=DX.res[i],f=r.x.fz;if(!f||!f.halter)return;
+  const c={typ:f.gewerblich?'gewerblich':'privat',name:f.halter,strasse:f.strasse||'',plz:f.plz||'',ort:f.ort||'',tel:'',email:'',ausweis:'',ustid:'',hrb:'',land:'Deutschland'};
+  if(!confirm('Halter als Kunden speichern?\n\n'+c.name+(c.strasse?'\n'+c.strasse+', '+c.plz+' '+c.ort:'')+'\n\nBitte vorher mit dem Fahrzeugschein vergleichen.'))return;
+  storeContact(c);save();r.done.msg='Kunde gespeichert';dxRender();
+}
+async function dxHuFz(i){
+  const r=DX.res[i],v=S.vehicles.find(y=>y.id===r.vid);if(!v||!r.x.fz||!r.x.fz.hu)return;
+  if(v.hu&&v.hu!==r.x.fz.hu&&!confirm('Bei '+vName(v)+' steht HU bis '+v.hu+'. Auf '+r.x.fz.hu+' ändern?'))return;
+  v.hu=r.x.fz.hu;save();r.done.msg='HU eingetragen';dxRender();
 }
 function dxAbgleich(i){
   const r=DX.res[i],v=S.vehicles.find(y=>y.id===r.vid);if(!v||!r.x.fz)return;
@@ -1148,7 +1159,7 @@ function parseFahrzeugschein(raw){
   const fm=parts.find(p=>/^FIN [A-Z0-9]{17}$/.test(p));parts=parts.filter(p=>p!==fm);
   const rs=parts.map(p=>parseFZ1(p,true)),order=[...rs.slice(1),rs[0]],o={};
   const anker=order.filter(r=>r._anker);
-  for(const k of ['fin','kz','ez','hsn','marke','modell','kraft','farbe','kw','halter','strasse','plz','ort','hu']){
+  for(const k of ['fin','kz','ez','hsn','marke','modell','kraft','farbe','kw','halter','gewerblich','strasse','plz','ort','hu']){
     const reihe=['ez','hsn','marke','modell','kraft'].includes(k)?[...anker,...order.filter(r=>!r._anker)]:order;
     for(const r of reihe)if(r[k]){o[k]=r[k];break;}
   }
@@ -1209,9 +1220,36 @@ function parseFZ0(raw,force){
     if(ref>0){let c=L[ref-1].replace(/^[\W_]+/,'').replace(/[|\[\]{}]/g,' ');let tk=c.split(/\s+/).map(x=>x.replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g,'')).filter(Boolean);const cut=tk.findIndex(x=>/[^A-Z0-9\-\/.]/.test(x));if(cut>0)tk=tk.slice(0,cut);while(tk.length>1&&(/^\d{4,}$/.test(tk[tk.length-1])||tk[tk.length-1].length===1))tk.pop();while(tk.length>1&&tk[0].length===1&&!/\d/.test(tk[0]))tk.shift();c=tk.join(' ').replace(/_/g,' ').replace(/\s+/g,' ').trim();
       if(c.length>1&&c.length<32&&!/\d{5,}|WERKE|\(D\)/.test(c))o.modell=tcase(c);}
   }
-  m=up.match(/NAME ODER FIRMENNAME[^\n]*\n[\s=|_.\-]*([A-ZÄÖÜ][^\n|{\[]{1,50})/);if(m&&!o.halter)o.halter=tcase(m[1].replace(/[^A-ZÄÖÜß .&\-]/g,' ').replace(/\s+/g,' ').trim());
-  m=up.match(/VORNAME\(?N?\)?:?[^\n]*\n[\s=|_.\-]*([A-ZÄÖÜ][^\n|{\[]{1,30})/);if(m&&o.halter&&!/FIRMENNAME/.test(m[1]))o.halter=tcase(m[1].replace(/[^A-ZÄÖÜß \-]/g,' ').split(/\s+/).filter(x=>x.length>1).join(' '))+' '+o.halter;
-  m=up.match(/ANSCHRIFT[^\n]*\n[\s=|_.\-]*([^\n]{3,50})\n[\s=|_.\-]*(\d{5})\s+([A-ZÄÖÜ][A-ZÄÖÜ\-]{2,30})/);if(m){{const sx=m[1].replace(/[|\[\]{}].*$/,' ').replace(/\s+/g,' ').trim();const hn=sx.match(/^(.+?\s\d{1,4}(?:\s?[A-Z](?![A-Z0-9]))?)/);o.strasse=tcase((hn?hn[1]:sx).trim());}o.plz=m[2];o.ort=tcase(m[3].trim());}
+  {
+    const JUNK=/^(?:[\s=|_.\-"“”'‚,;:()\[\]{}\\\/]|I(?=\s+[A-ZÄÖÜ]{2}))+/;
+    const lineAfter=(re,n)=>{const i=L.findIndex(x=>re.test(x));if(i<0)return '';for(let q=1;q<=3;q++){const l=(L[i+q]||'').replace(JUNK,'');if(/^[A-ZÄÖÜ][A-ZÄÖÜß\-]{2,}/.test(l)&&!/^(EURO|ANSCHRIFT|VORNAME|NAME|ODER|FIRMENNAME|DER|INHABER|FAHRZEUG|CAS)\b/.test(l))return l;}return '';};
+    // Name oder Firmenname (C.1.1) und Vorname (C.1.2) sind oft schlecht beschriftet gelesen: Beschriftung unscharf suchen
+    let nl=lineAfter(/FIRMENNAME|NAME ODER FIRM|C\.?\s?[14]\.?\s?1\b/);
+    if(nl){
+      const tk=nl.split(/\s+/);const nm=[];
+      for(const t of tk){const w=t.replace(/[^A-ZÄÖÜß\-.]/g,'');if(w.length>=(nm.length?4:3)&&w===t.replace(/[|,;:]+$/,'')&&!/\d/.test(t)){nm.push(w);}else break;if(nm.length>=3)break;}
+      let h=nm.join(' ');
+      const iN=L.findIndex(x=>/FIRMENNAME|NAME ODER FIRM|C\.?\s?[14]\.?\s?1\b/.test(x));
+      const iNm=L.findIndex((x,ix)=>ix>iN&&(x.replace(JUNK,'')).startsWith(nl.slice(0,6)));const nx=(L[(iNm>=0?iNm:iN+1)+1]||'').replace(JUNK,'');
+      const nxt=nx.match(/^(GMBH|UG|AG|KG|OHG|E\.?\s?K\.?|GBR|MBH|CO\.?)(?![A-ZÄÖÜ])/);
+      if(h&&nxt&&!/GMBH|\bUG\b|\bAG\b|\bKG\b|\bOHG\b|GBR/.test(h))h+=' '+nxt[1];
+      if(h.length>=2&&!o.halter)o.halter=tcase(h).replace(/\bGmbh\b/,'GmbH').replace(/\bUg\b/,'UG').replace(/\bAg\b/,'AG').replace(/\bKg\b/,'KG').replace(/\bOhg\b/,'OHG').replace(/\bGbr\b/,'GbR');
+      if(o.halter&&/GmbH|\bUG\b|\bAG\b|\bKG\b|\bOHG\b|GbR|Autohaus|Automobile/.test(o.halter))o.gewerblich=true;
+    }
+    if(!o.halter){for(let i=0;i<L.length-1;i++){const f=(L[i+1]||'').replace(JUNK,'').match(/^(GMBH|UG|AG|KG|OHG|GBR)(?![A-ZÄÖÜ])/),n1=L[i].replace(JUNK,'').match(/^([A-ZÄÖÜ][A-ZÄÖÜ\-]{2,}(?:\s+[A-ZÄÖÜ][A-ZÄÖÜ\-]{3,})?)/);if(f&&n1){o.halter=tcase(n1[1]+' '+f[1]).replace(/\bGmbh\b/,'GmbH').replace(/\bUg\b/,'UG').replace(/\bAg\b/,'AG').replace(/\bKg\b/,'KG').replace(/\bOhg\b/,'OHG').replace(/\bGbr\b/,'GbR');o.gewerblich=true;break;}}}
+    if(o.halter&&!o.gewerblich){
+      const vl=lineAfter(/VORNAME|VOMAME|C\.?\s?[14]\.?\s?2\b/);
+      const vm=vl.match(/^([A-ZÄÖÜ][A-ZÄÖÜß\-]{2,})(?![A-ZÄÖÜ])/);
+      if(vm&&!/BENZIN|DIESEL|ELEKTRO/.test(vm[1])&&vm[1]!==o.halter.toUpperCase())o.halter=tcase(vm[1])+' '+o.halter;
+    }
+    const STR=/(STRA(SS|ß)E|STR\.|WEG|PLATZ|ALLEE|GASSE|RING|DAMM|UFER|HOF|PFAD|STIEG|MARKT|PARK|CHAUSSEE|BERG|TAL|WALD|FELD)/,cutHn=s0=>{const sx=s0.replace(JUNK,'').replace(/^[A-Z]\s(?=[A-ZÄÖÜ]{3})/,'').replace(/[|\[\]{}].*$/,'').replace(/\s+/g,' ').trim();const hn=sx.match(/^(.+?\s\d{1,4}(?:\s?[A-HJ-KM-Z](?![A-Z0-9]))?)/);return hn?hn[1].trim():sx;};
+    const PL=x=>(x||'').replace(JUNK,'').match(/^(\d{5})\s+([A-ZÄÖÜ][A-ZÄÖÜ\-]{2,}(?:\s[A-ZÄÖÜ][A-ZÄÖÜ\-]{2,})?)/);
+    const ia=L.findIndex(x=>/ANSCHRIFT|C\.?\s?[14]\.?\s?3\b/.test(x));
+    for(let j=(ia>=0?ia+1:0);j<(ia>=0?Math.min(L.length,ia+5):L.length)&&!o.strasse;j++){
+      const sx=cutHn(L[j]||'');
+      if(STR.test(sx)&&/[A-ZÄÖÜ]{4,}/.test(sx)&&/\d/.test(sx)&&(ia>=0||PL(L[j+1]))){o.strasse=tcase(sx);for(let q=1;q<=3;q++){const p1=PL(L[j+q]);if(p1){o.plz=p1[1];o.ort=tcase(p1[2]);break;}}}
+    }
+  }
   m=up.match(/\b(0[1-9]|1[0-2])\/(20[2-3]\d)\b/);if(m)o.hu=m[2]+'-'+m[1];
   return o;
 }
@@ -3076,8 +3114,10 @@ async function wScan(f){
     msg('Lese '+f.name+' …');const{canvas,text}=await fileToCanvas(f);let t=text;
     if(!t){msg('Erkenne Text, das dauert etwa 10 bis 40 Sekunden …');t=await ocrAuto(canvas,p=>msg('Erkenne Text … '+p+' %'));}
     const o=parseFahrzeugschein(t);const put=(id,v)=>{const x=$(id);if(x&&v){x.value=v;x.style.outline='2px solid #e8890c';}};
-    put('w_kz',o.kz);put('w_fin',o.fin);put('w_marke',o.marke);put('w_modell',o.modell);put('w_ez',o.ez);
-    msg(o.fin||o.kz?'Fahrzeugschein gelesen. Bitte die orange markierten Felder mit dem Original vergleichen.':'Im Dokument wurden keine Fahrzeugdaten erkannt.');
+    put('w_kz',o.kz);put('w_fin',o.fin);put('w_marke',o.marke);put('w_modell',o.modell);put('w_ez',o.ez);put('w_hu',o.hu);
+    const leer=id=>$(id)&&!$(id).value;
+    if(o.halter&&leer('w_name')){put('w_name',o.halter);put('w_strasse',o.strasse);put('w_plz',o.plz);put('w_ort',o.ort);if($('w_typ')&&o.gewerblich)$('w_typ').value='gewerblich';}
+    msg(o.fin||o.kz?'Fahrzeugschein gelesen'+(o.halter?' (auch Halter und Anschrift)':'')+'. Bitte die orange markierten Felder mit dem Original vergleichen.':'Im Dokument wurden keine Fahrzeugdaten erkannt.');
     kfzAuto();
   }catch(x){msg('Fehler: '+(x.message||x));}
 }
