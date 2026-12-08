@@ -724,6 +724,7 @@ function dxOpen(){
   DX={res:[],busy:false};
   mdl('dxm',`<h2>Dokument hochladen und erkennen</h2>
   <p class="hint">Wählen Sie ein oder mehrere Fotos oder PDFs: Rechnung, Fahrzeugschein, Zulassungsbescheinigung Teil II, TÜV/HU-Bericht, Gutachten. Das Programm liest den Text auf diesem Gerät, nichts geht online. Es trägt erst etwas ein, wenn Sie bei einem Ergebnis auf den jeweiligen Knopf klicken.</p>
+  <div id="dx_drop" style="border:2px dashed #aab;border-radius:8px;padding:10px;margin:6px 0;text-align:center" class="hint">Dateien hierher ziehen, oder ein kopiertes Bild mit Strg+V / Cmd+V einfügen (z. B. aus WhatsApp Web oder WhatsApp am Mac)</div>
   <label>Dateien<input type="file" id="dx_file" accept="image/*,application/pdf" multiple onchange="dxRun([...this.files])"></label>
   <div id="dx_msg" class="hint" style="margin-top:8px"></div><div id="dx_res"></div>
   <div class="row"><button class="b s" onclick="$('dxm').style.display='none'">Schließen</button></div>`);
@@ -736,8 +737,7 @@ async function dxRun(files){
       const f=files[n];msg('Datei '+(n+1)+' von '+files.length+': lese '+f.name+' …');
       const{canvas,text}=await fileToCanvas(f);let t=text;
       if(!t){msg('Datei '+(n+1)+' von '+files.length+': erkenne Text, das dauert etwa 10 bis 40 Sekunden …');
-        const w=await ocrWorker(m=>{if(m.status==='recognizing text')msg('Datei '+(n+1)+': erkenne Text … '+Math.round(m.progress*100)+' %');});
-        t=(await w.recognize(canvas)).data.text;await w.terminate();}
+        t=await ocrAuto(canvas,p=>msg('Datei '+(n+1)+': erkenne Text … '+p+' %'));}
       const x=dxExtract(t),v=dxVeh(x);
       DX.res.push({f,x,vid:v?v.id:'',done:{}});
     }
@@ -1121,8 +1121,7 @@ async function scanDoc(f){
     const{canvas,text}=await fileToCanvas(f);let t=text;
     if(!t){
       scanMsg('Erkenne Text, das dauert etwa 10 bis 40 Sekunden …');
-      const w=await ocrWorker(m=>{if(m.status==='recognizing text')scanMsg('Erkenne Text … '+Math.round(m.progress*100)+' %');});
-      t=(await w.recognize(canvas)).data.text;await w.terminate();
+      t=await ocrAuto(canvas,p=>scanMsg('Erkenne Text … '+p+' %'));
     }
     const found=parseFahrzeugschein(t);applyScan(found);
     $('scan_txt').textContent=t;$('scan_raw').style.display='block';
@@ -1132,7 +1131,38 @@ async function scanDoc(f){
 }
 const tnOf=d=>(d.type==='ankauf'&&d.modus&&d.modus!=='ankauf')?'Einkaufsbeleg':TN[d.type];
 const tcase=x=>x.toLowerCase().replace(/(^|[\s-])([a-zäöü])/g,(m,a,b)=>a+b.toUpperCase());
+const FZMODELLE={VOLKSWAGEN:'GOLF|POLO|PASSAT|TIGUAN|TOURAN|T-ROC|T-CROSS|CADDY|TRANSPORTER|ARTEON|SHARAN|ID\.?[3-7]|AMAROK|CRAFTER|TOUAREG|SCIROCCO|BEETLE|JETTA|LUPO|MULTIVAN|CALIFORNIA',OPEL:'ASTRA|CORSA|MOKKA|CROSSLAND|GRANDLAND|INSIGNIA|ZAFIRA|MERIVA|ADAM|COMBO|VIVARO|KARL|AGILA|ANTARA|MOVANO|TIGRA|VECTRA|SIGNUM',FORD:'FIESTA|FOCUS|KUGA|MONDEO|TRANSIT|PUMA|ECOSPORT|C-MAX|S-MAX|GALAXY|RANGER|MUSTANG|TOURNEO|EDGE|FUSION|CONNECT',BMW:'[1-8]ER|X[1-7]|I[3-8] ?EDRIVE[0-9]*|IX[1-3]?',AUDI:'A[1-8]|Q[2-8]|E-TRON',MERCEDES:'A-?KLASSE|B-?KLASSE|C-?KLASSE|E-?KLASSE|S-?KLASSE|CLA|CLS|GLA|GLB|GLC|GLE|GLS|VITO|SPRINTER|SLK|V-?KLASSE|CITAN',SKODA:'OCTAVIA|FABIA|SUPERB|KODIAQ|KAROQ|KAMIQ|YETI|RAPID|CITIGO|SCALA|ENYAQ|ROOMSTER',SEAT:'IBIZA|LEON|ATECA|ARONA|TARRACO|ALHAMBRA|MII|ALTEA|TOLEDO',CUPRA:'FORMENTOR|LEON|BORN|ATECA',RENAULT:'CLIO|MEGANE|CAPTUR|TWINGO|KADJAR|SCENIC|ZOE|KANGOO|TRAFIC|MASTER|TALISMAN|ARKANA|AUSTRAL',PEUGEOT:'BOXER|PARTNER|RIFTER|EXPERT|TRAVELLER',CITROEN:'BERLINGO|JUMPY|JUMPER|SPACETOURER|DS ?[3-5]',FIAT:'500X?|PANDA|PUNTO|TIPO|DOBLO|DUCATO|BRAVO|FIORINO|QUBO|TALENTO',TOYOTA:'YARIS|COROLLA|AYGO|RAV ?4|AURIS|C-HR|PRIUS|AVENSIS|HILUX|PROACE|CAMRY',HYUNDAI:'I[1-4]0|IX[2-3]5|TUCSON|KONA|SANTA FE|IONIQ|BAYON|I40',KIA:'CEED|PICANTO|SPORTAGE|RIO|STONIC|SORENTO|NIRO|STINGER|XCEED|SOUL|VENGA',MAZDA:'MAZDA ?[2-6]|CX-?[3-9]0?|MX-5',NISSAN:'QASHQAI|JUKE|MICRA|NOTE|LEAF|X-TRAIL|PULSAR|NAVARA|ARIYA',DACIA:'DUSTER|SANDERO|LOGAN|JOGGER|SPRING|DOKKER|LODGY',VOLVO:'XC[4-9]0',MINI:'COOPER|COUNTRYMAN|CLUBMAN',PORSCHE:'911|CAYENNE|MACAN|PANAMERA|BOXSTER|CAYMAN|TAYCAN',SUZUKI:'SWIFT|VITARA|IGNIS|JIMNY|BALENO|CELERIO|SX4|S-CROSS',HONDA:'CIVIC|JAZZ|CR-V|HR-V|ACCORD',TESLA:'MODEL ?[3SXY]',JEEP:'RENEGADE|COMPASS|WRANGLER|CHEROKEE|AVENGER'};
+function fzModell(txt,marke){
+  const k=Object.keys(FZMODELLE).find(x=>x===String(marke||'').toUpperCase()||(x==='VOLKSWAGEN'&&/^VW$/i.test(marke)));
+  const keys=k?[k]:[];if(!keys.length)return '';
+  const m=String(txt).toUpperCase().match(new RegExp('(?:^|[^A-Z0-9])('+FZMODELLE[k]+')(?:\\s+(X|GRAND|SPORT|GT|GTI|GTD|TDI|TSI|CROSS))?(?![A-Z0-9])'));
+  return m?tcase((m[1]+(m[2]?' '+m[2]:'')).trim()):'';
+}
+const FZWMI={FORD:'WF0 WFO 1FA 3FA',OPEL:'W0L W0V VXK',VOLKSWAGEN:'WVW WV1 WV2 WVG WVM 3VW',VW:'WVW WV1 WV2 WVG WVM',AUDI:'WAU WUA TRU',BMW:'WBA WBY WBS WBX',MINI:'WMW',MERCEDES:'WDB WDC WDD WDF W1K W1N W1V W1Y W1W WME',SKODA:'TMB',SEAT:'VSS',CUPRA:'VSS',RENAULT:'VF1 UU1 VF6',DACIA:'UU1 VF1',PEUGEOT:'VF3 VR3',CITROEN:'VF7 VR7',FIAT:'ZFA ZFC',TOYOTA:'JTD SB1 VNK JTN',HYUNDAI:'KMH TMA NLH',KIA:'KNA KND U5Y XWE',MAZDA:'JMZ',NISSAN:'SJN JN1 VSK',VOLVO:'YV1 YV4',PORSCHE:'WP0 WP1',SUZUKI:'TSM JS3',HONDA:'JHM SHH',TESLA:'5YJ LRW XP7 7SA',JEEP:'ZAC 1C4 1J4',DS:'VR1',SMART:'WME'};
+function finWmi(fin,marke){const L=(FZWMI[String(marke||'').toUpperCase()]||'').split(' ').filter(Boolean);if(!L.length||!fin)return{ok:null,fin};
+  const w=fin.slice(0,3);if(L.includes(w))return{ok:true,fin};
+  for(const x of L){let d=0;for(let i=0;i<3;i++)if(x[i]!==w[i])d++;if(d===1)return{ok:true,fin:x+fin.slice(3)};}
+  return{ok:false,fin};}
 function parseFahrzeugschein(raw){
+  let parts=String(raw||'').split('\f');if(parts.length<2)return parseFZ1(raw);
+  const fm=parts.find(p=>/^FIN [A-Z0-9]{17}$/.test(p));parts=parts.filter(p=>p!==fm);
+  const rs=parts.map(p=>parseFZ1(p,true)),order=[...rs.slice(1),rs[0]],o={};
+  const anker=order.filter(r=>r._anker);
+  for(const k of ['fin','kz','ez','hsn','marke','modell','kraft','farbe','kw','halter','strasse','plz','ort','hu']){
+    const reihe=['ez','hsn','marke','modell','kraft'].includes(k)?[...anker,...order.filter(r=>!r._anker)]:order;
+    for(const r of reihe)if(r[k]){o[k]=r[k];break;}
+  }
+  if(fm){const nf=fm.slice(4),a=finWmi(nf,o.marke),b=o.fin?finWmi(o.fin,o.marke):{ok:false};
+    if(a.ok!==false||!b.ok)o.fin=a.fin;else o.fin=b.fin;}
+  else if(o.fin){o.fin=finWmi(o.fin,o.marke).fin;}
+  if(o.strasse&&!/(STRA(SS|ß)E|STR\.|WEG|PLATZ|ALLEE|GASSE|RING|DAMM|UFER|HOF|PFAD|STIEG|MARKT|PARK|CHAUSSEE|BERG|TAL|WALD|FELD)/i.test(o.strasse)){delete o.strasse;delete o.plz;delete o.ort;}
+  if(o.strasse&&!/[A-ZÄÖÜa-zäöüß]{4,}.*\d/.test(o.strasse)){delete o.strasse;delete o.plz;delete o.ort;}
+  {const plaus=x=>x&&x.split(' ').length<=3&&x.split(' ').every(t=>t.length<=12)&&!/^[\W\d]*$/.test(x);
+   if(!plaus(o.modell)){const ml=fzModell(parts.join('\n'),o.marke);if(ml)o.modell=ml;else delete o.modell;}}
+  delete o._anker;return o;
+}
+function parseFZ1(raw,force){const o0=parseFZ0(raw,force);if(!force)delete o0._anker;return o0;}
+function parseFZ0(raw,force){
   const up=String(raw||'').replace(/\r/g,'').replace(/[|]/g,'I').toUpperCase();const o={};
   const vf=x=>x.replace(/O/g,'0').replace(/Q/g,'0').replace(/I/g,'1');
   let m=up.match(/(?:^|\n)\s*E\s+([A-Z0-9 ]{17,22})/);
@@ -1151,6 +1181,38 @@ function parseFahrzeugschein(raw){
   m=up.match(/C\.1\.1\s+([^\n]{2,40})/);const nn=m&&m[1].trim();m=up.match(/C\.1\.2\s+([^\n]{2,40})/);const vn=m&&m[1].trim();
   if(nn)o.halter=tcase([vn,nn].filter(Boolean).join(' '));
   m=up.match(/C\.1\.3\s+([^\n]{3,60}?)[,\s]+(\d{5})\s+([^\n]{2,40})/);if(m){o.strasse=tcase(m[1].trim());o.plz=m[2];o.ort=tcase(m[3].trim());}
+  // Ergänzungen für schwierige Fotos/Scans: Felder über ihre Lage zur FIN und über Beschriftungen finden
+  if(!force&&!/ZULASSUNGSBESCHEINIGUNG|FAHRZEUGSCHEIN|FAHRZEUG-?IDENTIFIZIERUNGSNUMMER|BUNDESREPUBLIK|\bD\.[123]\b/.test(up))return o;
+  const L=up.split('\n').map(x=>x.trim());
+  const iF=o.fin?L.findIndex(x=>x.replace(/\s/g,'').replace(/[OQ]/g,'0').includes(o.fin.slice(0,6))||x.replace(/[^A-Z0-9]/g,'').includes(o.fin.slice(3,12))):-1;
+  o._anker=iF>=0;
+  m=up.match(/KENNZEICHEN[^\n]*\n[\s=|_.\-]*([A-ZÄÖÜ]{1,3}[\s-]{1,2}[A-Z]{1,2}[ -]{0,2}\d{1,4}[ ]?[EH]?)\b/)||up.match(/KENNZEICHEN[:\s]*([A-ZÄÖÜ]{1,3}[\s-]{1,2}[A-Z]{1,2}[ -]{0,2}\d{1,4}[ ]?[EH]?)\b/);
+  if(m)o.kz=m[1].replace(/[\s-]+/g,' ').replace(/^([A-ZÄÖÜ]{1,3}) ([A-Z]{1,2}) /,'$1-$2 ').trim();
+  if(iF>=0){
+    let ez2='';
+    for(let i=Math.max(0,iF-5);i<=iF+1&&!ez2;i++){const d=(L[i]||'').match(/(\d{2})\.(\d{2})\.(\d{4})/);if(d&&+d[3]>=1950&&+d[3]<=new Date().getFullYear()&&!(i===iF+1))ez2=d[3]+'-'+d[2]+'-'+d[1];}
+    if(!ez2)for(let i=Math.max(0,iF-5);i<=iF;i++){const d=(L[i]||'').match(/\b(0[1-9]|1[0-2])\.(19[5-9]\d|20[0-3]\d)\b/);if(d){ez2=d[2]+'-'+d[1]+'-01';break;}}
+    if(ez2)o.ez=ez2;
+  }
+  m=up.match(/(\d{2})\.(\d{2})\.(\d{4})\W{0,6}(\d{4})\W{1,8}([A-Z0-9]{3})\b/);
+  if(m&&+m[3]>=1950&&+m[3]<=new Date().getFullYear()){if(!o.ez||iF<0)o.ez=o.ez&&iF<0&&o.ez<m[3]+'-'+m[2]+'-'+m[1]?o.ez:m[3]+'-'+m[2]+'-'+m[1];o.hsn=m[4]+' / '+m[5];}
+  const MKL=/\b(VOLKSWAGEN|MERCEDES-BENZ|MERCEDES|BMW|AUDI|OPEL|FORD|SKODA|ŠKODA|SEAT|CUPRA|RENAULT|PEUGEOT|CITROEN|CITROËN|FIAT|ALFA ROMEO|TOYOTA|LEXUS|HYUNDAI|KIA|MAZDA|NISSAN|HONDA|SUZUKI|MITSUBISHI|SUBARU|VOLVO|PORSCHE|DACIA|JEEP|TESLA|LAND ROVER|JAGUAR|LANCIA|CHEVROLET|ISUZU|IVECO|POLESTAR)\b/,MKS=/^(VW|MINI|SMART|DS|MAN|MG|BYD)$/;
+  o.marke='';
+  if(iF>=0)for(let i=iF;i<Math.min(L.length,iF+8)&&!o.marke;i++){const mm=(L[i]||'').match(MKL)||(MKS.test((L[i]||'').replace(/[^A-Z]/g,''))&&[0,(L[i]||'').replace(/[^A-Z]/g,'')]);if(mm)o.marke=tcase(mm[1]);}
+  if(!o.marke){const mm=up.match(MKL);if(mm)o.marke=tcase(mm[1]);}
+  if(!o.marke)delete o.marke;
+  // Handelsbezeichnung (D.3): Zeile vor dem Hersteller (Feld 2) bzw. vor der Fahrzeugklasse (Feld 5)
+  {
+    const iH=L.findIndex(x=>/WERKE|\(D\)|AUTOMOBILE|MOTOR|\bAG\b|GMBH/.test(x)&&/[A-Z]{3}/.test(x)&&!/FIRMENNAME|ANSCHRIFT/.test(x)&&!/^C\./.test(x))
+      ,i5=L.findIndex(x=>/FZ\.?\s?Z\.?\s?(PERS|G[ÜU])/.test(x)||/PERS\.?\s?BEF/.test(x));
+    const ref=iH>0&&(i5<0||i5-iH<=2)?iH:(i5>1?i5-1:-1);
+    if(ref>0){let c=L[ref-1].replace(/^[\W_]+/,'').replace(/[|\[\]{}]/g,' ');let tk=c.split(/\s+/).map(x=>x.replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g,'')).filter(Boolean);const cut=tk.findIndex(x=>/[^A-Z0-9\-\/.]/.test(x));if(cut>0)tk=tk.slice(0,cut);while(tk.length>1&&(/^\d{4,}$/.test(tk[tk.length-1])||tk[tk.length-1].length===1))tk.pop();while(tk.length>1&&tk[0].length===1&&!/\d/.test(tk[0]))tk.shift();c=tk.join(' ').replace(/_/g,' ').replace(/\s+/g,' ').trim();
+      if(c.length>1&&c.length<32&&!/\d{5,}|WERKE|\(D\)/.test(c))o.modell=tcase(c);}
+  }
+  m=up.match(/NAME ODER FIRMENNAME[^\n]*\n[\s=|_.\-]*([A-ZÄÖÜ][^\n|{\[]{1,50})/);if(m&&!o.halter)o.halter=tcase(m[1].replace(/[^A-ZÄÖÜß .&\-]/g,' ').replace(/\s+/g,' ').trim());
+  m=up.match(/VORNAME\(?N?\)?:?[^\n]*\n[\s=|_.\-]*([A-ZÄÖÜ][^\n|{\[]{1,30})/);if(m&&o.halter&&!/FIRMENNAME/.test(m[1]))o.halter=tcase(m[1].replace(/[^A-ZÄÖÜß \-]/g,' ').split(/\s+/).filter(x=>x.length>1).join(' '))+' '+o.halter;
+  m=up.match(/ANSCHRIFT[^\n]*\n[\s=|_.\-]*([^\n]{3,50})\n[\s=|_.\-]*(\d{5})\s+([A-ZÄÖÜ][A-ZÄÖÜ\-]{2,30})/);if(m){{const sx=m[1].replace(/[|\[\]{}].*$/,' ').replace(/\s+/g,' ').trim();const hn=sx.match(/^(.+?\s\d{1,4}(?:\s?[A-Z](?![A-Z0-9]))?)/);o.strasse=tcase((hn?hn[1]:sx).trim());}o.plz=m[2];o.ort=tcase(m[3].trim());}
+  m=up.match(/\b(0[1-9]|1[0-2])\/(20[2-3]\d)\b/);if(m)o.hu=m[2]+'-'+m[1];
   return o;
 }
 function applyScan(o){
@@ -1169,6 +1231,48 @@ async function ocrWorker(logger){
   const o={logger};
   if(OCR_LOCAL){o.workerPath=OCR_BASE+'tess/worker.min.js';o.corePath=OCR_BASE+'tess/core';o.langPath=OCR_BASE+'tess/lang';o.workerBlobURL=false;}
   return Tesseract.createWorker('deu',1,o);
+}
+
+// Texterkennung mit automatischer Drehung (Scans liegen oft seitlich) und Streifen-Durchgang für Fahrzeugscheine
+const rotCanvas=(c,deg)=>{if(!deg)return c;const o=document.createElement('canvas'),sw=deg%180!==0;o.width=sw?c.height:c.width;o.height=sw?c.width:c.height;const x=o.getContext('2d');x.translate(o.width/2,o.height/2);x.rotate(deg*Math.PI/180);x.drawImage(c,-c.width/2,-c.height/2);return o;};
+const ocrGood=r=>(r.data.words||[]).filter(x=>x.confidence>70&&/^[A-Za-zÄÖÜäöüß]{4,}$/.test(x.text)).length;
+async function finNachlesen(w,canvas,words){
+  const cand=(words||[]).filter(x=>{const t=String(x.text||'').toUpperCase().replace(/[^A-Z0-9]/g,'');return t.length>=15&&t.length<=19&&/\d/.test(t)&&/[A-Z]/.test(t)&&!/[-\/]/.test(String(x.text||''))&&x.bbox;});
+  for(const x of cand.slice(0,3)){
+    const b=x.bbox,m=Math.round((b.y1-b.y0)*0.4),x0=Math.max(0,b.x0-m),y0=Math.max(0,b.y0-m),W=Math.min(canvas.width,b.x1+m)-x0,H=Math.min(canvas.height,b.y1+m)-y0;
+    const o=document.createElement('canvas');o.width=W*2;o.height=H*2;const c=o.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,o.width,o.height);c.drawImage(canvas,x0,y0,W,H,0,0,o.width,o.height);
+    await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'ABCDEFGHJKLMNPRSTUVWXYZ0123456789'});
+    const t=(await w.recognize(o)).data.text.toUpperCase().replace(/[^A-Z0-9]/g,'');
+    await w.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''});
+    if(/^[A-HJ-NPR-Z0-9]{17}$/.test(t))return t;
+  }
+  return '';
+}
+async function ocrAuto(canvas,msg){
+  const w=await ocrWorker(m=>{if(m.status==='recognizing text'&&msg)msg(Math.round(m.progress*100));});
+  try{
+    let r=await w.recognize(canvas),t=r.data.text,use=canvas;
+    const schein=x=>/ZULASSUNGSBESCHEINIGUNG|FAHRZEUGSCHEIN|BUNDESREPUBLIK/i.test(x);
+    if(ocrGood(r)<5||schein(t)){
+      await w.setParameters({tessedit_pageseg_mode:'6'});let best=null;
+      for(const deg of [0,270,90,180]){
+        const c=rotCanvas(canvas,deg);const q=await w.recognize(c);const g=ocrGood(q);
+        if(!best||g>best.g)best={g,deg,c,text:q.data.text,words:q.data.words};if(g>=5)break;
+      }
+      if(best){t=best.text;use=best.c;best.words=best.words||[];}
+      if(schein(t)||best&&best.g>=3){t=best.text;let fin=await finNachlesen(w,use,best.words);
+        const n=3,ov=Math.round(use.width*0.03);
+        for(let i=0;i<n;i++){
+          const x0=Math.max(0,Math.round(use.width*i/n)-ov),x1=Math.min(use.width,Math.round(use.width*(i+1)/n)+ov);
+          const o=document.createElement('canvas');o.width=x1-x0;o.height=use.height;o.getContext('2d').drawImage(use,x0,0,x1-x0,use.height,0,0,x1-x0,use.height);
+          const q=await w.recognize(o);t+='\f'+q.data.text;
+          if(!fin)fin=await finNachlesen(w,o,q.data.words);
+        }
+        if(fin)t+='\fFIN '+fin;
+      }
+    }
+    return t;
+  }finally{await w.terminate();}
 }
 function mzChk(s){const w=[7,3,1];let t=0;for(let i=0;i<s.length;i++){const c=s[i];const v=c==='<'?0:/\d/.test(c)?+c:c.charCodeAt(0)-55;t+=v*w[i%3];}return t%10;}
 const mzNum=s=>String(s).replace(/O/g,'0').replace(/[IL]/g,'1').replace(/B/g,'8').replace(/S/g,'5').replace(/Z/g,'2');
@@ -2851,7 +2955,7 @@ function wEditor(){
   <h2>${wNeu?'Neuer Werkstattauftrag':'Werkstattauftrag '+d.no}${ro?' <span class="hint">· abgerechnet mit '+esc(d.reNo)+', nicht mehr änderbar</span>':''}</h2>
   ${ro?'':contactPick('w_')}<fieldset style="border:0;padding:0;margin:0"${dis}>
   <h3>Kunde</h3>${contactFields('w_',d.buyer)}
-  <h3>Fahrzeug des Kunden</h3>${ro?'':`<div class="row" style="margin:0 0 8px"><label style="margin:0">Fahrzeugschein scannen oder fotografieren<input type="file" accept="image/*,application/pdf" onchange="wScan(this.files[0])"></label><button class="b s" type="button" onclick="kfzAuto()">Bekanntes Fahrzeug suchen</button></div><div id="w_kfzinfo" class="hint"></div>`}<div class="g">${F('w_kz','Kennzeichen',v.kz,'text','onchange="kfzAuto()"')}${F('w_marke','Marke',v.marke)}${F('w_modell','Modell',v.modell)}${F('w_fin','FIN',v.fin,'text','onchange="kfzAuto()"')}${F('w_km','Kilometerstand',v.km)}${F('w_ez','Erstzulassung',v.ez,'date')}${F('w_hu','HU bis',v.hu)}</div>
+  <h3>Fahrzeug des Kunden</h3>${ro?'':`<div class="row" style="margin:0 0 8px"><label style="margin:0">Fahrzeugschein scannen, fotografieren, hierher ziehen oder mit Strg+V einfügen<input type="file" accept="image/*,application/pdf" onchange="wScan(this.files[0])"></label><button class="b s" type="button" onclick="kfzAuto()">Bekanntes Fahrzeug suchen</button></div><div id="w_kfzinfo" class="hint"></div>`}<div class="g">${F('w_kz','Kennzeichen',v.kz,'text','onchange="kfzAuto()"')}${F('w_marke','Marke',v.marke)}${F('w_modell','Modell',v.modell)}${F('w_fin','FIN',v.fin,'text','onchange="kfzAuto()"')}${F('w_km','Kilometerstand',v.km)}${F('w_ez','Erstzulassung',v.ez,'date')}${F('w_hu','HU bis',v.hu)}</div>
   <h3>Auftrag</h3><label>Kundenwunsch / Beschwerde / Arbeiten<textarea id="w_text" style="min-height:90px">${esc(d.text||'')}</textarea></label>
   <div class="g" style="margin-top:8px">${SEL('w_pf','Preisform',Object.entries(WPF),d.pf||'ka')}${F('w_grenze','Preisrahmen brutto in EUR (bis hierhin ohne Rückfrage)',d.grenze||'','number','step="0.01"')}${SEL('w_alt','Ausgetauschte Altteile',[['','nicht festgelegt'],['mit','Kunde nimmt sie mit'],['ent','Entsorgung durch uns']],d.alt||'')}${F('w_bem','Interne Notiz (nicht auf dem Auftrag)',d.bem||'')}</div></fieldset>
   ${wNeu?`<div class="row"><button class="b" onclick="wCreate()">Auftrag anlegen</button></div><p class="hint">Positionen, Freigaben und die Rechnung folgen nach dem Anlegen.</p>`:`
@@ -2867,6 +2971,22 @@ function wEditor(){
 }
 
 // ---------- Kundenfahrzeuge (aus den Werkstattaufträgen abgeleitet) ----------
+
+// Dateien aus WhatsApp & Co.: ziehen oder einfügen
+(function(){
+  const files=e=>[...((e.clipboardData||e.dataTransfer||{}).files||[])].filter(f=>/^image\//.test(f.type)||/pdf$/i.test(f.type)||/\.(pdf|jpe?g|png|heic)$/i.test(f.name));
+  document.addEventListener('paste',e=>{
+    const f=files(e);if(!f.length)return;
+    const m=$('dxm');if(m&&m.style.display!=='none'&&m.style.display!==''&&typeof dxRun==='function'){e.preventDefault();dxRun(f);return;}
+    if($('w_kfzinfo')&&!(e.target&&/INPUT|TEXTAREA/.test(e.target.tagName))){e.preventDefault();wScan(f[0]);}
+  });
+  document.addEventListener('dragover',e=>{if(e.dataTransfer&&[...e.dataTransfer.types||[]].includes('Files')){const m=$('dxm');if((m&&m.style.display==='flex')||$('w_kfzinfo'))e.preventDefault();}});
+  document.addEventListener('drop',e=>{
+    const f=files(e);if(!f.length)return;const m=$('dxm');
+    if(m&&m.style.display==='flex'){e.preventDefault();dxRun(f);}
+    else if($('w_kfzinfo')){e.preventDefault();wScan(f[0]);}
+  });
+})();
 let kfzPre=null;
 const kfzNorm=x=>String(x||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 function kfzAll(){
@@ -2899,7 +3019,7 @@ async function wScan(f){
   if(!f)return;const e=$('w_kfzinfo');const msg=m=>{if(e)e.textContent=m;};
   try{
     msg('Lese '+f.name+' …');const{canvas,text}=await fileToCanvas(f);let t=text;
-    if(!t){msg('Erkenne Text, das dauert etwa 10 bis 40 Sekunden …');const w=await ocrWorker(m=>{if(m.status==='recognizing text')msg('Erkenne Text … '+Math.round(m.progress*100)+' %');});t=(await w.recognize(canvas)).data.text;await w.terminate();}
+    if(!t){msg('Erkenne Text, das dauert etwa 10 bis 40 Sekunden …');t=await ocrAuto(canvas,p=>msg('Erkenne Text … '+p+' %'));}
     const o=parseFahrzeugschein(t);const put=(id,v)=>{const x=$(id);if(x&&v){x.value=v;x.style.outline='2px solid #e8890c';}};
     put('w_kz',o.kz);put('w_fin',o.fin);put('w_marke',o.marke);put('w_modell',o.modell);put('w_ez',o.ez);
     msg(o.fin||o.kz?'Fahrzeugschein gelesen. Bitte die orange markierten Felder mit dem Original vergleichen.':'Im Dokument wurden keine Fahrzeugdaten erkannt.');
