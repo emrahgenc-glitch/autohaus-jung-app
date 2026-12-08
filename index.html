@@ -1154,7 +1154,28 @@ function finWmi(fin,marke){const L=(FZWMI[String(marke||'').toUpperCase()]||'').
   const w=fin.slice(0,3);if(L.includes(w))return{ok:true,fin};
   for(const x of L){let d=0;for(let i=0;i<3;i++)if(x[i]!==w[i])d++;if(d===1)return{ok:true,fin:x+fin.slice(3)};}
   return{ok:false,fin};}
-function parseFahrzeugschein(raw){
+
+const FINKONF='0O 0Q 0D 1I 1L 2Z 5S 6G 8B 9S 4A 7T 3B';
+function finKonf(a,b){return a===b||FINKONF.split(' ').some(p=>(p[0]===a&&p[1]===b)||(p[1]===a&&p[0]===b));}
+function finPruef(f){ // Pruefziffer (Stelle 9) gilt nur fuer Nordamerika (WMI beginnt mit 1-5)
+  if(!/^[1-5]/.test(f))return null;const W=[8,7,6,5,4,3,2,10,0,9,8,7,6,5,4,3,2],T={A:1,B:2,C:3,D:4,E:5,F:6,G:7,H:8,J:1,K:2,L:3,M:4,N:5,P:7,R:9,S:2,T:3,U:4,V:5,W:6,X:7,Y:8,Z:9};
+  let t=0;for(let i=0;i<17;i++){const c=f[i],v=/\d/.test(c)?+c:T[c];if(v==null)return false;t+=v*W[i];}const r=t%11;return f[8]===(r===10?'X':String(r));}
+function finKorrektur(o){
+  if(!o||!o.fin||o.fin.length!==17)return o;let f=o.fin;
+  const vs=[...(typeof S!=='undefined'&&S.vehicles||[])].map(v=>String(v.fin||'').toUpperCase()).filter(x=>x.length===17);
+  if(!vs.includes(f)){
+    const c=vs.filter(x=>{let d=0;for(let i=0;i<17;i++){if(x[i]!==f[i]){if(!finKonf(x[i],f[i]))return false;d++;}}return d>0&&d<=2;});
+    if(c.length===1){o.fin=c[0];o.finHinweis='mit Bestand abgeglichen';return o;}
+  }
+  const ok=x=>/^[A-HJ-NPR-Z0-9]{17}$/.test(x)&&!/[UZ0]/.test(x[9])&&(finPruef(x)!==false);
+  if(!ok(f)){ // eine Verwechslung probieren, die eine gueltige FIN ergibt
+    const alt=[];for(let i=0;i<17;i++)for(const p of FINKONF.split(' ')){for(const [a,b] of [[p[0],p[1]],[p[1],p[0]]])if(f[i]===a){const g=f.slice(0,i)+b+f.slice(i+1);if(ok(g)&&finPruef(g)!==null)alt.push(g);}}
+    if(alt.length===1)o.fin=alt[0];
+  }
+  if(finPruef(o.fin)===false)o.finHinweis='Pruefziffer stimmt nicht - bitte FIN pruefen';
+  return o;}
+function parseFahrzeugschein(raw){return finKorrektur(parseFahrzeugschein0(raw));}
+function parseFahrzeugschein0(raw){
   let parts=String(raw||'').split('\f');if(parts.length<2)return parseFZ1(raw);
   const fm=parts.find(p=>/^FIN [A-Z0-9]{17}$/.test(p));parts=parts.filter(p=>p!==fm);
   const rs=parts.map(p=>parseFZ1(p,true)),order=[...rs.slice(1),rs[0]],o={};
@@ -3160,7 +3181,7 @@ async function wScan(f){
     put('w_kz',o.kz);put('w_fin',o.fin);put('w_marke',o.marke);put('w_modell',o.modell);put('w_ez',o.ez);put('w_hu',o.hu);
     const leer=id=>$(id)&&!$(id).value;
     if(o.halter&&leer('w_name')){put('w_name',o.halter);put('w_strasse',o.strasse);put('w_plz',o.plz);put('w_ort',o.ort);if($('w_typ')&&o.gewerblich)$('w_typ').value='gewerblich';}
-    msg(o.fin||o.kz?'Fahrzeugschein gelesen'+(o.halter?' (auch Halter und Anschrift)':'')+'. Bitte die orange markierten Felder mit dem Original vergleichen.':'Im Dokument wurden keine Fahrzeugdaten erkannt.');
+    msg(o.fin||o.kz?'Fahrzeugschein gelesen'+(o.halter?' (auch Halter und Anschrift)':'')+'. Bitte die orange markierten Felder mit dem Original vergleichen.'+(o.finHinweis?' FIN: '+o.finHinweis+'.':''):'Im Dokument wurden keine Fahrzeugdaten erkannt.');
     kfzAuto();
   }catch(x){msg('Fehler: '+(x.message||x));}
 }
