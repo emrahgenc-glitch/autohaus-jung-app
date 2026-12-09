@@ -3236,12 +3236,13 @@ function erzFuellen(p){
 let wRec=null;
 function wDiktat(tid){
   tid=tid||'w_erz';const SR=window.SpeechRecognition||window.webkitSpeechRecognition,b=$('w_mic');
-  if(!SR){alert('Diktieren geht in diesem Programm nicht. Am Handy nutzen Sie bitte die Mikrofon-Taste der Tastatur.');return;}
+  const hint=()=>{const a=$(tid);if(a)a.focus();const h=$(tid==='e_erz'?'e_hint':'w_erz_hint');const t='Die Spracherkennung des Browsers steht in dieser App nicht zur Verfügung. Das Feld ist aktiv: Auf dem Mac die Fn-Taste zweimal drücken (macOS-Diktierfunktion, unter Systemeinstellungen > Tastatur > Diktieren einschalten), am Handy die Mikrofon-Taste der Tastatur nutzen.';if(h)h.textContent=t;else alert(t);};
+  if(!SR||window.hausMail){hint();return;}
   if(wRec){wRec.stop();return;}
   const r=new SR();r.lang='de-DE';r.interimResults=false;r.continuous=true;wRec=r;if(b)b.textContent='Aufnahme beenden';
   r.onresult=e=>{let x='';for(let i=e.resultIndex;i<e.results.length;i++)x+=e.results[i][0].transcript+' ';const a=$(tid);if(a)a.value=(a.value+' '+x).trim();};
   r.onend=()=>{wRec=null;const b2=$('w_mic');if(b2)b2.textContent='Diktieren';};
-  r.onerror=e=>{wRec=null;const b2=$('w_mic');if(b2)b2.textContent='Diktieren';if(e.error==='not-allowed'||e.error==='service-not-allowed')alert('Kein Zugriff auf das Mikrofon. Bitte die Tastatur-Diktierfunktion nutzen.');};
+  r.onerror=e=>{wRec=null;const b2=$('w_mic');if(b2)b2.textContent='Diktieren';hint();};
   try{r.start();}catch(x){wRec=null;}
 }
 let kfzPre=null;
@@ -3301,7 +3302,7 @@ function werkstatt(){
   const c=S.cur||'j',f=firm(c),l=wAll().slice().reverse(),m=today().slice(0,7);
   const re=DF().filter(d=>d.type==='werkrechnung'&&!d.storniert),off=re.reduce((a,d)=>a+Math.max(0,offen(d)),0),um=re.filter(d=>String(d.date).startsWith(m)).reduce((a,d)=>a+wSum(d).net,0);
   return `<div class="kpis"><div class="kpi"><b>${l.filter(d=>!wErl(d)).length}</b><span>Offene Aufträge</span></div><div class="kpi"><b>${eur(off)}</b><span>Offene Werkstattrechnungen</span></div><div class="kpi"><b>${eur(um)}</b><span>Netto-Umsatz Werkstatt diesen Monat</span></div></div>
-  <div class="card"><h2>Auftrag erzählen</h2><label>Einfach sagen oder schreiben, was der Kunde möchte (Name, Fahrzeug, Kennzeichen, Arbeiten, Preisrahmen)<textarea id="w_erz" style="min-height:70px" placeholder="z. B. Herr Meier, Golf, GER-AB 12, 140000 km, Ölwechsel und Bremsen vorne, bis 400 Euro, Tel. 0171 1234567"></textarea></label><div class="row"><button class="b" onclick="wErzaehlen()">Entwurf erstellen</button><button class="b s" id="w_mic" type="button" onclick="wDiktat()">Diktieren</button></div><p class="hint">Das Programm erkennt Name, Fahrzeug, Kennzeichen, km, Telefon und Preisrahmen und füllt den Auftrag vor. Es wird nichts gespeichert, bevor Sie „Auftrag anlegen“ drücken.</p></div>
+  <div class="card"><h2>Auftrag erzählen</h2><label>Einfach sagen oder schreiben, was der Kunde möchte (Name, Fahrzeug, Kennzeichen, Arbeiten, Preisrahmen)<textarea id="w_erz" style="min-height:70px" placeholder="z. B. Herr Meier, Golf, GER-AB 12, 140000 km, Ölwechsel und Bremsen vorne, bis 400 Euro, Tel. 0171 1234567"></textarea></label><div class="row"><button class="b" onclick="wErzaehlen()">Entwurf erstellen</button><button class="b s" id="w_mic" type="button" onclick="wDiktat()">Diktieren</button></div><p class="hint" id="w_erz_hint">Das Programm erkennt Name, Fahrzeug, Kennzeichen, km, Telefon und Preisrahmen und füllt den Auftrag vor. Es wird nichts gespeichert, bevor Sie „Auftrag anlegen“ drücken.</p></div>
   <div class="card"><h2>Werkstatt</h2><div class="row" style="margin:0 0 10px"><button class="b" onclick="wNew()">Neuer Auftrag</button></div>
   <table><tr><th>Auftrag</th><th>Kunde</th><th>Fahrzeug</th><th>Stand</th><th style="text-align:right">Summe brutto</th><th></th></tr>
   ${l.map(d=>`<tr><td>${esc(d.no)}<div class="hint" style="margin:0">${dt(d.date)}</div></td><td>${d.intern?'<i>intern</i>':esc(d.buyer.name)}</td><td>${esc([d.veh.kz,d.veh.marke,d.veh.modell].filter(Boolean).join(' '))}</td><td>${d.intern?(d.gebucht?'Kosten gebucht':d.fertig?'<span style="color:var(--ok)">fertig, Kosten nicht gebucht</span>':'in Arbeit'):d.reId?'abgerechnet ('+esc(d.reNo)+')':d.fertig?'<span style="color:var(--ok)">fertig, Rechnung fehlt</span>':'in Arbeit'}</td><td style="text-align:right">${d.intern?eur(wSum(d).net)+' netto':eur(wSum(d).brutto)}</td><td><button class="b sm" onclick="wOpen('${d.id}')">Öffnen</button></td></tr>`).join('')||'<tr><td colspan="6" class="hint">Noch keine Werkstattaufträge.</td></tr>'}</table>
