@@ -1930,7 +1930,7 @@ function saveVerkauf(){
   const fid=val('s_firma')||'j',ef=v.efid||'j';
   if(fid!==ef&&!confirm('Das Fahrzeug wurde von '+firm(ef).firma+' eingekauft, der Verkauf läuft über '+firm(fid).firma+'. Zwischen den beiden Firmen ist dafür eine eigene Rechnung nötig (Verkauf von '+firm(ef).firma+' an '+firm(fid).firma+'). Trotzdem fortfahren?'))return;
   if(!firm(fid).iban&&!confirm('Für '+firm(fid).firma+' ist keine Bankverbindung (IBAN) hinterlegt. Kaufvertrag und Rechnung enthalten dann keine IBAN. Trotzdem fortfahren?'))return;
-  S.cur=fid;storeContact(k);
+  S.cur=fid;storeContact(k);vsPendStore(k,v);
   const d={fid,veh:{...v},buyer:k,preis,steuer:st,ziel:(st==='ausfuhr'||st==='igl')?ziel:'',ausk:val('s_ausk'),fern:val('s_fern')==='fern',wb:!!($('s_wb')&&$('s_wb').checked),abh:val('s_abh'),verzicht:st==='igl'&&val('s_verzicht')==='ja',anz:+val('s_anz')||0,izn:+val('s_izn')||0,iznb:val('s_iznb'),zahl:val('s_zahl'),date:val('s_datum')||today(),liefer:val('s_liefer'),gew:val('s_gew'),zub:val('s_zub'),hu:val('s_hu'),sonst:val('s_sonst'),agb:firm(fid).agb};
   const kv={id:uid(),type:'kaufvertrag',no:nextNo('KV',fid),...d};
   const re={id:uid(),type:'rechnung',no:nextNo('RE',fid),...d,kvNo:kv.no};
@@ -3314,11 +3314,19 @@ async function aSchnell(files){
   }catch(e){msg('Fehler: '+(e.message||e));}finally{WS_BUSY=false;}
 }
 // Verkauf: Käufer vom Ausweis, Fahrzeug aus dem Bestand über die FIN des Fahrzeugscheins
+let vsPend=[];
+async function vsPendStore(k,v){
+  const l=vsPend;vsPend=[];if(!l.length)return;
+  try{const ct=S.contacts.find(x=>x.name===k.name&&x.strasse===k.strasse);
+    for(const a of l){const vid=a.k==='Ausweis'?(ct?'K'+ct.id:''):(v?v.id:'');if(!vid)continue;
+      await DB.put({id:uid(),vehId:vid,kind:a.k,name:a.name,type:a.type,data:a.data,date:today(),consent:a.k==='Ausweis'?today():'',delBis:a.k==='Ausweis'?addDays(today(),90):''});}
+  }catch(e){}
+}
 async function vSchnell(files){
-  files=(files||[]).filter(Boolean);if(!files.length||WS_BUSY)return;WS_BUSY=true;
+  files=(files||[]).filter(Boolean);if(!files.length||WS_BUSY)return;WS_BUSY=true;vsPend=[];
   const m=$('vs_msg'),msg=t=>{if(m)m.textContent=t;};
   try{
-    const R=await fotosLesen(files,msg,!!($('vs_cons')&&$('vs_cons').checked));let txt=[];
+    const R=await fotosLesen(files,msg,!!($('vs_cons')&&$('vs_cons').checked));let txt=[];vsPend=R.ablage;
     const put=(id,v)=>{const e=$(id);if(!e||!v)return 0;e.value=v;e.style.outline='2px solid #e8890c';return 1;};
     if(R.au.nachname){put('k_typ','privat');
       put('k_name',[R.au.vorname,R.au.nachname].filter(Boolean).join(' '));put('k_strasse',R.au.strasse);put('k_plz',R.au.plz);put('k_ort',R.au.ort);
