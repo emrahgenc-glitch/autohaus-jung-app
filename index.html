@@ -226,24 +226,31 @@ async function akteAdd(vehId){
 // ---------- Spiegelung der Fahrzeugakte in den Ablage-Ordner (Mac/Windows-App) ----------
 function ablZiel(v,o){
   const k=o.kind||'';const nm=(v.marke||'')+' '+String(v.modell||'').split(/\s+/).slice(0,2).join(' ');
-  if(k==='Ausweis')return null;
+  if(k==='Ausweis'||k==='Kontoauszug / IBAN-Nachweis'){const ad0=v.ankaufDoc&&S.docs.find(d=>d.id===v.ankaufDoc),vd0=v.verkaufDoc&&S.docs.find(d=>d.id===v.verkaufDoc);const nm0=(ad0&&ad0.seller&&ad0.seller.name)||(vd0&&vd0.buyer&&vd0.buyer.name)||'Ohne Zuordnung';return{cat:'kunden',sub:scSafe(nm0)};}
   if(k==='Fahrzeugschein'||k==='Foto'||k==='Gutachten')return{cat:'fahrzeuge',sub:(nm+' '+(v.kz||'')).trim()};
   const ad=v.ankaufDoc&&S.docs.find(d=>d.id===v.ankaufDoc),vd=v.verkaufDoc&&S.docs.find(d=>d.id===v.verkaufDoc);
   if(k==='Kaufvertrag'&&vd)return{cat:'verkauf',sub:(vd.date||today())+' '+nm.trim()};
   const sn=ad&&ad.seller&&ad.seller.name?' ('+String(ad.seller.name).split(/[\s,(]+/)[0]+')':'';
   return{cat:'ankauf',sub:((ad&&ad.date)||o.date||today())+' '+nm.trim()+sn};
 }
+const ablName=(kn,n)=>{n=String(n||'Datei');kn=scSafe(kn);if(!kn||kn==='Ohne Zuordnung')return n;const k0=kn.split(' ')[0].toLowerCase();return n.toLowerCase().includes(k0)?n:kn+' - '+n;};
+function ablKunde(v,o){const ad=v.ankaufDoc&&S.docs.find(d=>d.id===v.ankaufDoc),vd=v.verkaufDoc&&S.docs.find(d=>d.id===v.verkaufDoc);
+  if(o.kind==='Kaufvertrag'&&vd&&vd.buyer)return vd.buyer.name;if(ad&&ad.seller&&ad.seller.name&&o.kind!=='Kaufvertrag')return ad.seller.name;return (vd&&vd.buyer&&vd.buyer.name)||'';}
 async function ablAuto(o){
-  if(!window.hausMail||!hausMail.ablSave||!o||!o.vehId||String(o.vehId)[0]==='K')return null;
+  if(window.hausMail&&hausMail.ablSave&&o&&o.vehId&&String(o.vehId)[0]==='K'){
+    const c=S.contacts.find(x=>x.id===String(o.vehId).slice(1));if(!c)return null;
+    return hausMail.ablSave({fid:c.fid||S.cur||'j',cat:'kunden',sub:scSafe(c.name),name:ablName(c.name,o.name),data:o.data});
+  }
+  if(!window.hausMail||!hausMail.ablSave||!o||!o.vehId)return null;
   const v=S.vehicles.find(x=>x.id===o.vehId);if(!v)return null;
   const z=ablZiel(v,o);if(!z)return null;
-  return hausMail.ablSave({fid:v.efid||'j',cat:z.cat,sub:z.sub,name:o.name,data:o.data});
+  return hausMail.ablSave({fid:v.efid||'j',cat:z.cat,sub:z.sub,name:ablName(ablKunde(v,o),o.name),data:o.data});
 }
 async function ablAll(vehId){
   if(!window.hausMail||!hausMail.ablSave){alert('Nur in der Mac- oder Windows-App verfügbar.');return;}
   const l=(await DB.all()).filter(x=>x.vehId===vehId);let neu=0,schon=0,skip=0,err=0;
   for(const o of l){const r=await ablAuto(o);if(!r){skip++;continue;}if(!r.ok)err++;else if(r.dup)schon++;else neu++;}
-  alert('Ablage-Ordner: '+neu+' neu kopiert, '+schon+' waren schon vorhanden'+(skip?', '+skip+' übersprungen (z. B. Ausweise)':'')+(err?', '+err+' Fehler':'')+'.');
+  alert('Ablage-Ordner: '+neu+' neu kopiert, '+schon+' waren schon vorhanden'+(skip?', '+skip+' übersprungen':'')+(err?', '+err+' Fehler':'')+'.');
 }
 // ---------- Dokumentenscanner (Kamera, Ecken, Entzerren, PDF) ----------
 const SC_ARTEN=['Ausweis','Fahrzeugschein','Rechnung','Kaufvertrag','Gutachten','Foto','Vollmacht','Kontoauszug / IBAN-Nachweis','Sonstiges'];
