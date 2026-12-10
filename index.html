@@ -241,6 +241,11 @@ async function ablAuto(o){
     const c=S.contacts.find(x=>x.id===String(o.vehId).slice(1));if(!c)return null;
     return hausMail.ablSave({fid:c.fid||S.cur||'j',cat:'kunden',sub:scSafe(c.name),name:ablName(c.name,o.name),data:o.data});
   }
+  if(window.hausMail&&hausMail.ablSave&&o&&/^wk/.test(String(o.vehId||''))){
+    const d=S.docs.find(x=>x.veh&&x.veh.id===o.vehId);if(!d)return null;const v=d.veh||{},kn=(d.buyer&&d.buyer.name)||'';
+    const nm=((v.marke||'')+' '+String(v.modell||'').split(/\s+/).slice(0,2).join(' ')).trim();
+    return hausMail.ablSave({fid:d.fid||S.cur||'j',cat:'fahrzeuge',sub:scSafe((nm+' '+(v.kz||'')).trim()+(kn?' ('+kn.split(/[\s,(]+/)[0]+')':'')),name:ablName(kn,o.name),data:o.data});
+  }
   if(!window.hausMail||!hausMail.ablSave||!o||!o.vehId)return null;
   const v=S.vehicles.find(x=>x.id===o.vehId);if(!v)return null;
   const z=ablZiel(v,o);if(!z)return null;
@@ -3019,7 +3024,7 @@ function wSum(d){const net=Math.round((d.pos||[]).reduce((a,p)=>a+wNet(p),0)*100
 const wRahmen=d=>Math.max(+d.grenze||0,...(d.freig||[]).map(x=>+x.betrag||0));
 const wNum=x=>parseFloat(String(x||'').replace(',','.'));
 function wCfgSave(){const f=firm(S.cur||'j');f.wsatz=wNum(val('w_satz'))||0;f.waufs=wNum(val('w_aufs'))||0;save();render();}
-function wNew(){wNeu=true;wId=null;wDraft=null;render();}
+function wNew(){wNeu=true;wId=null;wDraft=null;wPend=null;render();}
 function wOpen(id){wId=id;wNeu=false;render();}
 function wBack(){wId=null;wNeu=false;kfzPre=null;wDraft=null;render();}
 function wReadHead(d){
@@ -3035,6 +3040,7 @@ function wCreate(){
   const fid=S.cur||'j',d={id:uid(),type:'werkauftrag',fid,no:nextNo('WA',fid),date:today(),pos:[],freig:[],buyer:{},veh:{}};
   d.veh.id='wk'+d.id;wReadHead(d);storeContact(d.buyer);
   S.docs.push(d);wNeu=false;kfzPre=null;wDraft=null;wId=d.id;save();render();
+  if(wPend){const pz=wPend;wPend=null;DB.put({id:uid(),vehId:d.veh.id,kind:'Fahrzeugschein',name:pz.name,type:pz.type,data:pz.data,date:today()}).catch(()=>{});}
 }
 function wSaveHead(){const d=wCur();if(!d||wErl(d))return;wReadHead(d);if(!d.intern)storeContact(d.buyer);save();render();}
 function wTyp(){const t=val('w_ptyp'),f=firm(S.cur||'j');$('w_peinh').value=WPE[t]||'Stk.';if(t==='arbeit'&&+f.wsatz>0)$('w_ppreis').value=f.wsatz;$('w_pekw').style.display=t==='teil'?'':'none';}
@@ -3407,8 +3413,9 @@ function kfzAuto(){
   if($('w_name')&&!val('w_name')){for(const f of ['typ','name','strasse','plz','ort','tel','email','ausweis','ustid','hrb'])if($('w_'+f)&&k.kundeD[f])$('w_'+f).value=k.kundeD[f];}
   if(e)e.innerHTML='Bekanntes Fahrzeug, '+k.auf.length+' frühere(r) Auftrag/Aufträge: '+k.auf.map(d=>esc(d.no)+' ('+dt(d.date)+')').join(', ')+'. Fehlende Felder wurden ergänzt. Bitte den Kilometerstand aktualisieren.';
 }
+let wPend=null;
 async function wScan(f){
-  if(!f)return;const e=$('w_kfzinfo');const msg=m=>{if(e)e.textContent=m;};
+  if(!f)return;wPend=null;try{if(/^(application\/pdf|image\/(jpeg|png))$/.test(f.type))wPend={name:'Fahrzeugschein '+(f.name||'').replace(/^.*[\\\/]/,''),type:f.type,data:await readDataUrl(f)};}catch(_){}const e=$('w_kfzinfo');const msg=m=>{if(e)e.textContent=m;};
   try{
     msg('Lese '+f.name+' …');const{canvas,text}=await fileToCanvas(f);let t=text;
     if(!t){msg('Erkenne Text, das dauert etwa 10 bis 40 Sekunden …');t=await ocrAuto(canvas,p=>msg('Erkenne Text … '+p+' %'));}
@@ -3837,7 +3844,7 @@ function syUI(){
 const SF_KEY='aj_files_del';
 const SYF={busy:false,msg:'',last:'',up:0,down:0,del:0,timer:null,applying:false};
 const sfDel=()=>{try{return JSON.parse(localStorage.getItem(SF_KEY)||'[]')}catch(e){return[]}};
-const sfEligible=o=>!!(o&&o.vehId&&String(o.vehId)[0]!=='K'&&o.kind!=='Ausweis');
+const sfEligible=o=>!!(o&&o.vehId&&String(o.vehId)[0]!=='K'&&!/^wk/.test(String(o.vehId))&&o.kind!=='Ausweis');
 DB.meta=function(){return this.open().then(db=>new Promise((res,rej)=>{const out=[];const r=db.transaction('files').objectStore('files').openCursor();r.onsuccess=()=>{const c=r.result;if(c){const v=c.value;out.push({id:v.id,vehId:v.vehId,kind:v.kind});c.continue();}else res(out);};r.onerror=()=>rej(r.error);}));};
 DB.get=function(id){return this.open().then(db=>new Promise((res,rej)=>{const r=db.transaction('files').objectStore('files').get(id);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}));};
 (()=>{const _put=DB.put.bind(DB),_del=DB.del.bind(DB);
