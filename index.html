@@ -1573,7 +1573,7 @@ function schnellCard(){
   return `<div class="card" style="border:2px solid #1f4fa3"><h2 style="margin-top:0">Schnellerfassung</h2>
   <p class="hint">Zuerst Ausweis und Fahrzeugschein scannen. Die erkannten Daten werden unten ins Formular übernommen (orange markiert). Bitte alles mit dem Original vergleichen.</p>
   <div class="row"><button class="b" onclick="aScanStart('Ausweis')">1. Ausweis scannen</button> <button class="b" onclick="aScanStart('Fahrzeugschein')">2. Fahrzeugschein scannen</button> <button class="b s" onclick="kalkSuche()">3. Vergleichspreise suchen</button></div>
-  <div id="a_scst" class="hint" style="margin-top:8px"></div><div id="a_abgl"></div></div>`;
+  <div id="a_scst" class="hint" style="margin-top:8px"></div><div id="a_abgl"></div>${schnellZone('as','aSchnell')}</div>`;
 }
 function aScanStatus(msg){const e=$('a_scst');if(e)e.innerHTML=(msg?esc(msg)+'<br>':'')+(aScans.length?'Gescannt: <b>'+aScans.map(s=>esc(s.art)+' ('+s.pages.length+' Seite'+(s.pages.length>1?'n':'')+')').join(', ')+'</b>. Wird beim Erstellen des Belegs abgelegt (Ausweis nur auf diesem Gerät).':'');}
 function aScanStart(art){
@@ -1864,7 +1864,7 @@ let preVeh='';
 function verkaufFuer(id){preVeh=id;go('verkauf');}
 function verkauf(){
   const best=VF().filter(aktiv);const sel=preVeh;preVeh='';
-  return `${erzCard('v')}<div class="card"><h2>Fahrzeugverkauf, Kaufvertrag und Rechnung</h2>
+  return `${erzCard('v')}<div class="card" style="border:2px solid #1f4fa3"><h3 style="margin-top:0">Schnellerfassung per Foto</h3><p class="hint">Foto vom Ausweis des Käufers und vom Fahrzeugschein hineinziehen: Käufer und Fahrzeug aus dem Bestand werden gewählt.</p>${schnellZone('vs','vSchnell')}</div><div class="card"><h2>Fahrzeugverkauf, Kaufvertrag und Rechnung</h2>
   ${best.length?'':'<p class="hint">Kein Fahrzeug im Bestand. Bitte zuerst einen Ankauf erfassen.</p>'}
   <div class="g">${SEL('s_firma','Verkauf durch Firma',FSEL(),S.cur||'j')}</div><h3>Fahrzeug</h3><div class="g">${SEL('s_veh','Fahrzeug aus Bestand',[['','– wählen –'],...best.map(v=>[v.id,vName(v)+' – EK '+eur(v.ek)+(v.status==='Reserviert'?' (reserviert)':'')])],sel,'onchange="vehChanged()"')}</div>
   <div class="hint" id="s_vinfo"></div><div id="s_sf"></div>
@@ -3251,6 +3251,8 @@ function kalkSave(id){const v=S.vehicles.find(x=>x.id===id);if(!v)return;v.kalk=
     const f=files(e);if(!f.length)return;
     const m=$('dxm');if(m&&m.style.display!=='none'&&m.style.display!==''&&typeof dxRun==='function'){e.preventDefault();dxRun(f);return;}
     if($('ws_drop')&&!(e.target&&/INPUT|TEXTAREA/.test(e.target.tagName))){e.preventDefault();wSchnell(f);return;}
+    if($('as_drop')&&!(e.target&&/INPUT|TEXTAREA/.test(e.target.tagName))){e.preventDefault();aSchnell(f);return;}
+    if($('vs_drop')&&!(e.target&&/INPUT|TEXTAREA/.test(e.target.tagName))){e.preventDefault();vSchnell(f);return;}
     if($('w_kfzinfo')&&!(e.target&&/INPUT|TEXTAREA/.test(e.target.tagName))){e.preventDefault();wScan(f[0]);}
   });
   document.addEventListener('dragover',e=>{if(e.dataTransfer&&[...e.dataTransfer.types||[]].includes('Files')){const m=$('dxm');if((m&&m.style.display==='flex')||$('w_kfzinfo'))e.preventDefault();}});
@@ -3263,6 +3265,74 @@ function kalkSave(id){const v=S.vehicles.find(x=>x.id===id);if(!v)return;v.kalk=
 
 // ---------- Auftrag per Text oder Sprache ----------
 
+
+// Gemeinsames Lesen von Ausweis- und Fahrzeugschein-Fotos (alles lokal auf dem Gerät)
+async function fotosLesen(files,msg,cons){
+  let au={},sc=null;const ablage=[];
+  const klass=t=>{const up=t.toUpperCase(),mz=parseMRZ(t);
+    if(mz||/PERSONALAUSWEIS|IDENTITY CARD/.test(up))return 'a';
+    const fz=parseFahrzeugschein(t);if(fz.fin||/ZULASSUNGSBESCHEINIGUNG|FAHRZEUGSCHEIN/.test(up)||Object.keys(fz).length>=3)return 's';return '';};
+  const w=await ocrWorker(()=>{});
+  try{
+    for(let i=0;i<files.length;i++){
+      const f=files[i];msg('Bild '+(i+1)+' von '+files.length+': lese …');
+      const{canvas,text}=await fileToCanvas(f);
+      let t=text||'',cv=canvas,k=t?klass(t):'';
+      if(!k){for(const deg of [0,90,270,180]){const c=rotCanvas(canvas,deg);const tx=(await w.recognize(c)).data.text;const kk=klass(tx);if(kk){k=kk;t=tx;cv=c;break;}}}
+      if(!k){msg('Bild '+(i+1)+' nicht erkannt (weder Ausweis noch Fahrzeugschein), übersprungen.');continue;}
+      const okType=/^(application\/pdf|image\/(jpeg|png))$/.test(f.type);
+      const ext=f.type==='application/pdf'?'pdf':(f.type==='image/png'?'png':'jpg');
+      const data=okType?await readDataUrl(f):cv.toDataURL('image/jpeg',0.9);
+      const img={url:cv.toDataURL('image/jpeg',0.9),w:cv.width,h:cv.height};
+      if(k==='a'){
+        if(!cons&&!confirm('Ausweis erkannt. Ausweisdaten nur mit Einwilligung des Inhabers lesen und ablegen. Liegt sie vor?'))continue;
+        const p=parseAusweis(t);for(const x in p)if(p[x]&&!au[x])au[x]=p[x];
+        const n=ablage.filter(a=>a.k==='Ausweis').length;
+        ablage.push({k:'Ausweis',name:'Personalausweis'+(n?' Seite '+(n+1):'')+'.'+ext,type:okType?f.type:'image/jpeg',data,img});
+      }else{
+        msg('Bild '+(i+1)+': Fahrzeugschein erkannt, lese genau …');
+        const t2=await ocrAuto(cv,pc=>msg('Fahrzeugschein: erkenne Text … '+pc+' %'));
+        const p=parseFahrzeugschein(t2||t);const q=parseFahrzeugschein(t);for(const x in q)if(q[x]&&!p[x])p[x]=q[x];
+        sc=sc?Object.assign(p,sc):p;
+        ablage.push({k:'Fahrzeugschein',name:'Fahrzeugschein.'+ext,type:okType?f.type:'image/jpeg',data,img});
+      }
+    }
+  }finally{try{await w.terminate();}catch(_){}}
+  return{au,sc,ablage};
+}
+// Ankauf: Fotos hineinziehen, Verkäufer und Fahrzeug füllen sich selbst (Preis und Speichern bleiben bei Ihnen)
+async function aSchnell(files){
+  files=(files||[]).filter(Boolean);if(!files.length||WS_BUSY)return;WS_BUSY=true;
+  const m=$('as_msg'),msg=t=>{if(m)m.textContent=t;};
+  try{
+    const R=await fotosLesen(files,msg,!!($('as_cons')&&$('as_cons').checked));let n=0;
+    if(R.au.nachname){n+=applyAusweis(R.au);aRead.ausweis=R.au;}
+    if(R.sc){applyScan(R.sc);n+=Object.keys(R.sc).length;aRead.schein=R.sc;}
+    for(const a of R.ablage){aScans=aScans.filter(x=>x.art!==a.k);aScans.push({art:a.k,fid:val('a_firma')||S.cur||'j',pages:[a.img]});}
+    try{aAbgleich();}catch(_){}
+    msg(n?'Erkannt und eingetragen (orange). Bitte mit den Originalen vergleichen, dann Preis eintragen und speichern. Gescannt: '+R.ablage.map(a=>a.k).join(', ')+'.':'Es wurde nichts erkannt. Bitte gerade, scharfe Fotos verwenden.');
+  }catch(e){msg('Fehler: '+(e.message||e));}finally{WS_BUSY=false;}
+}
+// Verkauf: Käufer vom Ausweis, Fahrzeug aus dem Bestand über die FIN des Fahrzeugscheins
+async function vSchnell(files){
+  files=(files||[]).filter(Boolean);if(!files.length||WS_BUSY)return;WS_BUSY=true;
+  const m=$('vs_msg'),msg=t=>{if(m)m.textContent=t;};
+  try{
+    const R=await fotosLesen(files,msg,!!($('vs_cons')&&$('vs_cons').checked));let txt=[];
+    const put=(id,v)=>{const e=$(id);if(!e||!v)return 0;e.value=v;e.style.outline='2px solid #e8890c';return 1;};
+    if(R.au.nachname){put('k_typ','privat');
+      put('k_name',[R.au.vorname,R.au.nachname].filter(Boolean).join(' '));put('k_strasse',R.au.strasse);put('k_plz',R.au.plz);put('k_ort',R.au.ort);
+      put('k_ausweis',[R.au.nr?'Nr. '+R.au.nr:'',R.au.geb?'geb. '+dt(R.au.geb):''].filter(Boolean).join(', '));
+      txt.push('Käufer vom Ausweis eingetragen');
+      if(R.au.gueltig&&R.au.gueltig<today())txt.push('ACHTUNG: Ausweis abgelaufen (gültig bis '+dt(R.au.gueltig)+')');}
+    if(R.sc){const best=VF().filter(aktiv);const v=best.find(x=>R.sc.fin&&String(x.fin||'').toUpperCase()===R.sc.fin)||best.find(x=>R.sc.kz&&x.kz&&x.kz.replace(/\W/g,'')===R.sc.kz.replace(/\W/g,''));
+      if(v&&$('s_veh')){$('s_veh').value=v.id;try{vehChanged();}catch(_){}txt.push('Fahrzeug aus dem Bestand gewählt: '+vName(v));}
+      else txt.push('Fahrzeug im Bestand nicht gefunden (FIN '+(R.sc.fin||'?')+'): bitte von Hand wählen');}
+    msg((txt.join('. ')||'Es wurde nichts erkannt.')+'. Bitte mit den Originalen vergleichen, dann Preis eintragen und speichern.');
+  }catch(e){msg('Fehler: '+(e.message||e));}finally{WS_BUSY=false;}
+}
+function schnellZone(id,fn,cid){return `<div id="${id}_drop" ondragover="event.preventDefault()" ondrop="event.preventDefault();${fn}([...event.dataTransfer.files])" style="border:2px dashed #1f4fa3;border-radius:8px;padding:12px;text-align:center;margin-top:8px">Fotos von Ausweis und Fahrzeugschein hierher ziehen, Strg+V einfügen oder auswählen<br><input type="file" multiple accept="image/*,application/pdf" onchange="${fn}([...this.files]);this.value=''"></div>
+  <label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="${id}_cons" ${localStorage.getItem('aj_wscons')==='1'?'checked':''} onchange="localStorage.setItem('aj_wscons',this.checked?'1':'0')"> Der Inhaber hat der Aufnahme seines Ausweises ausdrücklich zugestimmt.</label><div id="${id}_msg" class="hint"></div>`;}
 // ---------- Schnellannahme: Fotos von Ausweis und Fahrzeugschein -> Kunde, Fahrzeug und Auftrag automatisch ----------
 let WS_BUSY=false;
 function wSchnellCard(){
@@ -3279,33 +3349,7 @@ async function wSchnell(files){
   WS_BUSY=true;
   try{
     const cons=!!($('ws_cons')&&$('ws_cons').checked);
-    let au={},sc=null,w=null;const ablage=[];
-    const klass=t=>{const up=t.toUpperCase(),mz=parseMRZ(t);
-      if(mz||/PERSONALAUSWEIS|IDENTITY CARD/.test(up))return 'a';
-      const fz=parseFahrzeugschein(t);if(fz.fin||/ZULASSUNGSBESCHEINIGUNG|FAHRZEUGSCHEIN/.test(up)||Object.keys(fz).length>=3)return 's';return '';};
-    w=await ocrWorker(()=>{});
-    for(let i=0;i<files.length;i++){
-      const f=files[i];msg('Bild '+(i+1)+' von '+files.length+': lese …');
-      const{canvas,text}=await fileToCanvas(f);
-      let t=text||'',cv=canvas,k=t?klass(t):'';
-      if(!k){for(const deg of [0,90,270,180]){const c=rotCanvas(canvas,deg);const tx=(await w.recognize(c)).data.text;const kk=klass(tx);if(kk){k=kk;t=tx;cv=c;break;}}}
-      if(!k){msg('Bild '+(i+1)+' nicht erkannt (weder Ausweis noch Fahrzeugschein), übersprungen.');continue;}
-      const okType=/^(application\/pdf|image\/(jpeg|png))$/.test(f.type);
-      const ext=f.type==='application/pdf'?'pdf':(f.type==='image/png'?'png':'jpg');
-      const data=okType?await readDataUrl(f):cv.toDataURL('image/jpeg',0.9);
-      if(k==='a'){
-        if(!cons&&!confirm('Ausweis erkannt. Ausweisdaten nur mit Einwilligung des Inhabers lesen und ablegen. Liegt sie vor?')){continue;}
-        const p=parseAusweis(t);for(const x in p)if(p[x]&&!au[x])au[x]=p[x];
-        ablage.push({k:'Ausweis',name:'Personalausweis'+(ablage.filter(a=>a.k==='Ausweis').length?' Seite '+(ablage.filter(a=>a.k==='Ausweis').length+1):'')+'.'+ext,type:okType?f.type:'image/jpeg',data});
-      }else{
-        msg('Bild '+(i+1)+': Fahrzeugschein erkannt, lese genau …');
-        const t2=await ocrAuto(cv,pc=>msg('Fahrzeugschein: erkenne Text … '+pc+' %'));
-        const p=parseFahrzeugschein(t2||t);const q=parseFahrzeugschein(t);for(const x in q)if(q[x]&&!p[x])p[x]=q[x];
-        sc=sc?Object.assign(p,sc):p;
-        ablage.push({k:'Fahrzeugschein',name:'Fahrzeugschein.'+ext,type:okType?f.type:'image/jpeg',data});
-      }
-    }
-    await w.terminate();w=null;
+    const R=await fotosLesen(files,msg,cons);const au=R.au,sc=R.sc,ablage=R.ablage;
     if(!au.nachname&&!(sc&&(sc.halter||sc.kz||sc.fin))){msg('Es wurde nichts erkannt. Bitte gerade, scharfe Fotos verwenden.');return;}
     const name=[au.vorname,au.nachname].filter(Boolean).join(' ')||(sc&&sc.halter)||'';
     const c={typ:(!au.nachname&&sc&&sc.gewerblich)?'gewerblich':'privat',name,strasse:au.strasse||(sc&&sc.strasse)||'',plz:au.plz||(sc&&sc.plz)||'',ort:au.ort||(sc&&sc.ort)||'',tel:'',email:'',
