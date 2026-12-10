@@ -45,7 +45,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;
 .page .small{font-size:10px;color:#444}
 .pb{page-break-before:always;margin-top:30px}
 @media (max-width:700px){input,select,textarea{font-size:16px!important}main table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}main td,main th{white-space:nowrap}}
-@media print{body{background:#fff}header,main,#overlay .bar{display:none!important}#overlay{position:static;display:block!important;background:#fff;padding:0}.page{max-width:none;padding:0}}
+@media print{body{background:#fff}header,#shell,#overlay .bar{display:none!important}#overlay{position:static;display:block!important;background:#fff;padding:0}.page{max-width:none;padding:0}}
 #firmsw{display:flex;gap:6px;margin:0 10px 0 0}#firmsw button{padding:7px 12px;border:2px solid var(--ac);border-radius:8px;background:transparent;color:var(--ac);font-weight:600;cursor:pointer;font-size:13px}#firmsw button.on{background:var(--ac);color:#fff}
 #sychip{cursor:pointer;font-size:12px;padding:4px 10px;border-radius:12px;margin-left:8px;white-space:nowrap}.sy-aus{background:#e5e7eb;color:#555}.sy-gruen{background:#d1fae5;color:#065f46}.sy-gelb{background:#fef3c7;color:#92400e}.sy-rot{background:#fee2e2;color:#991b1b}
 /* Ausrichtung: Kopfzeile bündig mit dem Inhalt, Tabellen ohne Zeilenumbruch in Nummern, Aktionen dürfen umbrechen */
@@ -53,12 +53,26 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;
 header{padding-left:max(16px,calc((100vw - 1000px)/2 + 16px));padding-right:max(16px,calc((100vw - 1000px)/2 + 16px))}
 @media (min-width:701px){main th:first-child,main td:first-child{white-space:nowrap}main td[style*="nowrap"]{white-space:normal!important}main td .b.sm{margin:2px 4px 2px 0}main td select,main td>input{width:auto;max-width:100%;min-width:0;margin-top:0}main td>input[type=date]{width:140px}}
 @media (max-width:700px){header{padding:8px 12px;gap:6px 8px}header h1{font-size:15px;margin:0;flex:1 1 60%;order:0}#firmsw{margin:0;order:2;flex:1 1 100%}#sychip{margin-left:auto;order:1}nav{order:5;flex:1 1 100%;display:flex;overflow-x:auto;gap:2px;-webkit-overflow-scrolling:touch;scrollbar-width:none}nav::-webkit-scrollbar{display:none}nav button{flex:none;white-space:nowrap;padding:8px 10px}main{padding:12px}}
+
+/* Locosoft-artiger Aufbau: Bereichsmenue links, Akten mit Reitern */
+#shell{display:flex;max-width:1380px;margin:0 auto;align-items:flex-start}
+#nav{width:214px;flex:none;position:sticky;top:58px;padding:10px 8px 20px;max-height:calc(100vh - 58px);overflow:auto;display:block}
+#nav .grp{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;margin:14px 10px 4px}
+#nav button{display:block;width:100%;text-align:left;padding:8px 10px}
+#shell main{flex:1;min-width:0;max-width:1080px;margin:0}
+header{padding-left:16px;padding-right:16px}
+.rt{display:flex;gap:2px;border-bottom:2px solid var(--bd);margin:0 0 14px;flex-wrap:wrap}
+.rt button{background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-2px;padding:9px 14px;cursor:pointer;color:var(--mut);font:inherit}
+.rt button.on{color:var(--ac);border-bottom-color:var(--ac);font-weight:600}
+.akt{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start}
+@media (max-width:700px){#shell{display:block}#nav{width:auto;position:static;max-height:none;display:flex;overflow-x:auto;gap:2px;padding:4px 8px;-webkit-overflow-scrolling:touch;scrollbar-width:none}#nav .grp{display:none}#nav button{flex:none;white-space:nowrap;width:auto}#shell main{max-width:none}}
 </style>
 </head>
 <body>
 <header><h1 id="h1">Autohaus Jung</h1>
-<div id="firmsw"></div><nav id="nav"></nav><span id="sychip" onclick="go('einst')"></span></header>
-<main id="main"></main>
+<div id="firmsw"></div><span id="sychip" onclick="go('einst')"></span></header>
+<div id="shell"><nav id="nav"></nav>
+<main id="main"></main></div>
 <div id="overlay"><div class="bar"><button class="b" onclick="window.print()">Drucken / als PDF speichern</button><button class="b s" onclick="signUI()">Am Bildschirm unterschreiben</button><button class="b s" id="docmailbtn" style="display:none" onclick="docMail()">Per E-Mail senden</button><button class="b s" onclick="closeDoc()">Schließen</button></div><div id="docs"></div></div>
 <datalist id="laender"><option>Deutschland</option><option>Belgien</option><option>Bulgarien</option><option>Dänemark</option><option>Estland</option><option>Finnland</option><option>Frankreich</option><option>Griechenland</option><option>Irland</option><option>Italien</option><option>Kroatien</option><option>Lettland</option><option>Litauen</option><option>Luxemburg</option><option>Malta</option><option>Niederlande</option><option>Österreich</option><option>Polen</option><option>Portugal</option><option>Rumänien</option><option>Schweden</option><option>Slowakei</option><option>Slowenien</option><option>Spanien</option><option>Tschechien</option><option>Ungarn</option><option>Zypern</option><option>Schweiz</option><option>Vereinigtes Königreich</option><option>Norwegen</option><option>Albanien</option><option>Bosnien und Herzegowina</option><option>Serbien</option><option>Nordmazedonien</option><option>Montenegro</option><option>Kosovo</option><option>Marokko</option><option>Tunesien</option><option>Ghana</option><option>Nigeria</option></datalist>
 
@@ -493,15 +507,17 @@ function sigSave(i){
 function sigDel(i){delete S.sigs[curDoc+'#'+i];save();$('docs').innerHTML=curHtml();applySigs();signUI();}
 
 // ---------- Navigation ----------
-const TABS=[['home','Übersicht'],['ankauf','Ankauf'],['verkauf','Verkauf'],['bestand','Bestand'],['werkstatt','Werkstatt'],['leads','Anfragen'],['kunden','Kontakte'],['belege','Belege'],['auswertung','Auswertung'],['einst','Einstellungen']];
+const TABS=[['home','Übersicht'],['ankauf','Ankauf'],['verkauf','Verkauf'],['bestand','Bestand'],['werkstatt','Werkstatt'],['leads','Anfragen'],['kunden','Kunden'],['fahrzeuge','Fahrzeuge'],['belege','Belege'],['auswertung','Auswertung'],['einst','Einstellungen']];
+const NAVG=[['',[['home','Übersicht']]],['Stammdaten',[['kunden','Kunden'],['fahrzeuge','Fahrzeuge']]],['Fahrzeughandel',[['leads','Anfragen'],['ankauf','Ankauf'],['bestand','Bestand'],['verkauf','Verkauf']]],['Werkstatt',[['werkstatt','Aufträge und Rechnungen']]],['Buchhaltung',[['belege','Belege'],['auswertung','Auswertung'],['post','Posteingang']]],['System',[['einst','Einstellungen']]]];
 let tab='home';
 function tabsNow(){const t=TABS.slice();if(window.hausMail){const n=postData?postData.li.filter(x=>x.status==='neu'&&(x.anfrage||belOk(x))).length:0;t.splice(t.length-1,0,['post','Posteingang'+(n?' ('+n+')':'')]);}return t;}
-function go(t){tab=t;kundeHist=null;garFor=null;render();}
+function go(t){tab=t;kundeHist=null;garFor=null;fzAkte=null;render();}
 function render(){
   {const c=S.cur||'j';$('h1').textContent=firm(c).firma;$('firmsw').innerHTML=[['j','Autohaus Jung'],['g','Autohaus Gutenberg']].map(([k,n])=>`<button class="${k===c?'on':''}" onclick="setFirm('${k}')">${n}</button>`).join('');document.title=n0(c);}
-  $('nav').innerHTML=tabsNow().map(([k,n])=>`<button class="${k===tab?'on':''}" onclick="go('${k}')">${n}</button>`).join('');
-  $('main').innerHTML=({home,ankauf,verkauf,bestand,werkstatt,leads,kunden,belege,auswertung,post,einst})[tab]();
-  if(tab==='ankauf'){ankaufUpd();ankaufPre();kalkInit();}if(tab==='verkauf'){vehChanged();verkaufPre();}if(tab==='bestand'&&detailId)loadAkte(detailId);if(tab==='kunden'&&kundeHist)loadKAkte(kundeHist);
+  {const tn=Object.fromEntries(tabsNow());
+   $('nav').innerHTML=NAVG.map(([g,l])=>{const it=l.filter(([k])=>tn[k]);return it.length?(g?`<div class="grp">${g}</div>`:'')+it.map(([k,n])=>`<button class="${k===tab?'on':''}" onclick="go('${k}')">${k==='post'?tn.post:n}</button>`).join(''):'';}).join('');}
+  $('main').innerHTML=({home,ankauf,verkauf,bestand,werkstatt,leads,kunden,fahrzeuge,belege,auswertung,post,einst})[tab]();
+  if(tab==='ankauf'){ankaufUpd();ankaufPre();kalkInit();kPreFill();}if(tab==='verkauf'){vehChanged();verkaufPre();kPreFill();}if(tab==='fahrzeuge'&&fzAkte&&fzAkte[0]==='b'&&fzTab==='doku')loadAkte(fzAkte.slice(2));if(tab==='bestand'&&detailId)loadAkte(detailId);if(tab==='kunden'&&kundeHist)loadKAkte(kundeHist);
 }
 const F=(id,l,v='',t='text',x='')=>`<label>${l}<input id="${id}" type="${t}" value="${esc(v)}" ${x}></label>`;
 const SEL=(id,l,o,v='',x='')=>`<label>${l}<select id="${id}" ${x}>${o.map(([a,b])=>`<option value="${esc(a)}" ${a===v?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`;
@@ -1016,8 +1032,8 @@ function fillContact(p,id){
 const contactPick=p=>`<label>Gespeicherten Kontakt wählen<select onchange="fillContact('${p}',this.value)"><option value="">– neu erfassen –</option>${S.contacts.map(c=>`<option value="${c.id}">${esc(c.name)}, ${esc(c.ort)}</option>`).join('')}</select></label>`;
 function kunden(){
   if(kundeHist)return kundeDetail();
-  return `<div class="card"><h2>Kontakte</h2><table><tr><th>Name</th><th>Art</th><th>Ort</th><th>Telefon</th><th>E-Mail</th><th></th></tr>
-  ${S.contacts.map(c=>`<tr><td>${esc(c.name)}</td><td>${c.typ==='privat'?'Privat':'Unternehmer'}</td><td>${esc(c.plz)} ${esc(c.ort)}</td><td>${esc(c.tel)}</td><td>${c.email?esc(c.email):'<span class="hint">fehlt</span>'}</td><td style="white-space:nowrap">${c.email?`<button class="b sm" onclick="kontaktMail('${c.id}')">E-Mail schreiben</button> `:''}<button class="b s sm" onclick="kundeHist='${c.id}';render()">${c.email?'Historie / Daten':'E-Mail eintragen'}</button> <button class="b s sm" onclick="delContact('${c.id}')">Löschen</button></td></tr>`).join('')||'<tr><td colspan="6">Noch keine Kontakte. Sie entstehen automatisch bei Ankauf und Verkauf.</td></tr>'}</table></div>`;
+  return `<div class="card"><h2>Kunden</h2><table><tr><th>Name</th><th>Art</th><th>Ort</th><th>Telefon</th><th>E-Mail</th><th></th></tr>
+  ${S.contacts.map(c=>`<tr><td>${esc(c.name)}</td><td>${c.typ==='privat'?'Privat':'Unternehmer'}</td><td>${esc(c.plz)} ${esc(c.ort)}</td><td>${esc(c.tel)}</td><td>${c.email?esc(c.email):'<span class="hint">fehlt</span>'}</td><td style="white-space:nowrap">${c.email?`<button class="b sm" onclick="kontaktMail('${c.id}')">E-Mail schreiben</button> `:''}<button class="b s sm" onclick="kundeHist='${c.id}';kuTab='uebersicht';render()">${c.email?'Historie / Daten':'E-Mail eintragen'}</button> <button class="b s sm" onclick="delContact('${c.id}')">Löschen</button></td></tr>`).join('')||'<tr><td colspan="6">Noch keine Kontakte. Sie entstehen automatisch bei Ankauf und Verkauf.</td></tr>'}</table></div>`;
 }
 // ---------- E-Mail direkt absenden (nur Mac/Windows-App) ----------
 function mailDlg(o){
@@ -2558,20 +2574,42 @@ function exportBoerseCSV(){
     l.map(v=>[v.nr,v.marke,v.modell,v.ez,v.km,v.kw,v.kw?Math.round(v.kw*1.35962):'',v.kraft,v.farbe,v.fin,v.kz,v.hu,v.vb,num(v.lp),v.steuer==='regel'?'ja':'nein',v.steuer==='regel'?'Regelbesteuerung':'Differenzbesteuerung § 25a',v.unfall,inseratText(v).replace(/\n+/g,' | ')]));
 }
 const kdocs=c=>S.docs.filter(d=>{const p=d.seller||d.buyer;return p&&p.name===c.name&&(p.plz||'')===(c.plz||'');});
+let kuTab='uebersicht',kPre=null;
+const KUTABS=[['uebersicht','Übersicht'],['fz','Fahrzeuge'],['auf','Aufträge und Belege'],['doku','Dokumente']];
+function kPreFill(){
+  if(!kPre)return;const {p,c}=kPre;kPre=null;
+  for(const f of ['typ','name','strasse','plz','ort','tel','email','ausweis','ustid','hrb','land'])if($(p+f)&&c[f])$(p+f).value=c[f];
+}
+function kuNeu(cid,was){
+  const c=S.contacts.find(x=>x.id===cid);if(!c)return;
+  if(was==='w'){wDraft={buyer:{...c},veh:{},text:'',grenze:'',hinweis:['Kunde aus der Kundenakte übernommen. Fahrzeug bitte wählen oder eintragen.']};wNeu=true;wId=null;kfzPre=null;kundeHist=null;tab='werkstatt';render();}
+  else{kPre={p:was==='v'?'k_':'a_',c:{...c}};kundeHist=null;tab=was==='v'?'verkauf':'ankauf';render();}
+}
+function kuFzListe(c){
+  const l=[],seen=new Set();
+  for(const k of kfzAll())if(k.kundeD&&k.kundeD.name===c.name){l.push({key:'k:'+k.key,kz:k.kz,t:(k.marke+' '+k.modell).trim(),fin:k.fin,info:'Kundenfahrzeug, '+k.auf.length+' Auftrag/Aufträge'});seen.add(kfzNorm(k.fin||k.kz));}
+  for(const d of S.docs){const pp=d.buyer||d.seller;if(!pp||pp.name!==c.name||!d.veh||d.veh.id==null)continue;const v=S.vehicles.find(x=>x.id===d.veh.id);if(v&&!seen.has('b'+v.id)){seen.add('b'+v.id);l.push({key:'b:'+v.id,kz:v.kz,t:vName(v),fin:v.fin,info:(d.type==='ankauf'?'von ihm angekauft':'an ihn verkauft')+' ('+v.status+')'});}}
+  return l;
+}
 function kundeDetail(){
   const c=S.contacts.find(x=>x.id===kundeHist);if(!c){kundeHist=null;return kunden();}
   const l=kdocs(c),kauf=l.filter(d=>d.type==='rechnung'&&!d.storniert),ank=l.filter(d=>d.type==='ankauf'&&!d.storniert);
-  const off=kauf.reduce((a,d)=>a+Math.max(0,offen(d)),0);
+  const off=kauf.reduce((a,d)=>a+Math.max(0,offen(d)),0),wa=wAll().filter(d=>!d.intern&&d.buyer&&d.buyer.name===c.name);
   const ld=S.leads.filter(x=>x.name===c.name).length+(S.aleads||[]).filter(x=>x.name===c.name).length;
-  return `<div class="card"><div class="row" style="margin:0 0 10px"><button class="b s sm" onclick="kundeHist=null;render()">Zurück zu den Kontakten</button></div>
-  <h2>${esc(c.name)}</h2><div class="hint">${c.typ==='privat'?'Privatperson':'Unternehmer'} · ${esc(c.strasse)}, ${esc(c.plz)} ${esc(c.ort)} · ${esc(c.tel)} ${esc(c.email)}</div></div>
-  <div class="kpis"><div class="kpi"><b>${kauf.length}</b><span>Käufe bei uns, ${eur(kauf.reduce((a,d)=>a+d.preis,0))}</span></div><div class="kpi"><b>${ank.length}</b><span>Ankäufe von ihm, ${eur(ank.reduce((a,d)=>a+d.preis,0))}</span></div><div class="kpi"><b>${eur(off)}</b><span>Offen</span></div><div class="kpi"><b>${ld}</b><span>Anfragen / Interessen</span></div></div>
+  const tabs=`<div class="rt">${KUTABS.map(([k,n])=>`<button class="${k===kuTab?'on':''}" onclick="kuTab='${k}';render()">${n}</button>`).join('')}</div>`;
+  let body='';
+  if(kuTab==='uebersicht')body=`<div class="kpis"><div class="kpi"><b>${kauf.length}</b><span>Käufe bei uns, ${eur(kauf.reduce((a,d)=>a+d.preis,0))}</span></div><div class="kpi"><b>${ank.length}</b><span>Ankäufe von ihm, ${eur(ank.reduce((a,d)=>a+d.preis,0))}</span></div><div class="kpi"><b>${wa.length}</b><span>Werkstattaufträge</span></div><div class="kpi"><b>${eur(off)}</b><span>Offen</span></div><div class="kpi"><b>${ld}</b><span>Anfragen / Interessen</span></div></div>
   <div class="card"><h3>Kontaktdaten und E-Mail</h3><div class="g">${F('ke_name','Name / Firma',c.name)}${F('ke_strasse','Straße, Nr.',c.strasse)}${F('ke_plz','PLZ',c.plz)}${F('ke_ort','Ort',c.ort)}${F('ke_tel','Telefon',c.tel)}${F('ke_email','E-Mail',c.email,'email')}</div>
   <div class="row"><button class="b" onclick="kontaktSave('${c.id}')">Speichern</button> <button class="b s" onclick="kontaktMail('${c.id}')">E-Mail schreiben</button></div>
-  <div class="hint">„E-Mail schreiben“ öffnet einen Entwurf in Ihrem Mail-Programm. Das Programm sendet nie selbst. Anhänge (z. B. Rechnung als PDF) fügen Sie dort bei.</div></div>
-  ${kundenUnterlagen(c)}
+  <div class="hint">„E-Mail schreiben“ öffnet einen Entwurf in Ihrem Mail-Programm. Das Programm sendet nie selbst. Anhänge (z. B. Rechnung als PDF) fügen Sie dort bei.</div></div>`;
+  else if(kuTab==='fz'){const f=kuFzListe(c);body=`<div class="card"><h3>Fahrzeuge dieses Kunden (${f.length})</h3><table><tr><th>Kennzeichen</th><th>Fahrzeug</th><th>FIN</th><th>Bezug</th><th></th></tr>${f.map(x=>`<tr><td>${esc(x.kz||'')}</td><td>${esc(x.t)}</td><td>${esc(x.fin||'')}</td><td>${esc(x.info)}</td><td><button class="b sm" onclick="fzOpen('${x.key}')">Fahrzeugakte</button></td></tr>`).join('')||'<tr><td colspan="5">Noch keine Fahrzeuge.</td></tr>'}</table></div>`;}
+  else if(kuTab==='auf')body=`<div class="card"><h3>Werkstattaufträge</h3><table><tr><th>Auftrag</th><th>Fahrzeug</th><th>Stand</th><th></th></tr>${[...wa].reverse().map(d=>`<tr><td>${esc(d.no)}<div class="hint" style="margin:0">${dt(d.date)}</div></td><td>${esc([d.veh.kz,d.veh.marke,d.veh.modell].filter(Boolean).join(' '))}</td><td>${d.reId?'abgerechnet ('+esc(d.reNo)+')':d.fertig?'fertig':'in Arbeit'}</td><td><button class="b sm" onclick="kundeHist=null;tab='werkstatt';wOpen('${d.id}')">Öffnen</button></td></tr>`).join('')||'<tr><td colspan="4">Noch keine Aufträge.</td></tr>'}</table></div>
   <div class="card"><h3>Alle Belege</h3><table><tr><th>Nr.</th><th>Art</th><th>Datum</th><th>Fahrzeug</th><th></th></tr>
   ${[...l].reverse().map(d=>`<tr><td>${d.no}</td><td>${tnOf(d)}${d.storniert?' (storniert)':''}</td><td>${dt(d.date)}</td><td>${esc(vName(d.veh))}</td><td><button class="b sm" onclick="openDoc('${d.id}')">Öffnen</button></td></tr>`).join('')||'<tr><td colspan="5">Noch keine Belege.</td></tr>'}</table></div>`;
+  else body=kundenUnterlagen(c);
+  return `<div class="card"><div class="akt"><div><div class="row" style="margin:0 0 10px"><button class="b s sm" onclick="kundeHist=null;render()">Zurück zur Kundenliste</button></div>
+  <h2 style="margin:0">${esc(c.name)}</h2><div class="hint">${c.typ==='privat'?'Privatperson':'Unternehmer'} · ${esc(c.strasse)}, ${esc(c.plz)} ${esc(c.ort)} · ${esc(c.tel)} ${esc(c.email)}</div></div>
+  <div class="row" style="margin:0"><button class="b sm" onclick="kuNeu('${c.id}','w')">Neuer Werkstattauftrag</button><button class="b s sm" onclick="kuNeu('${c.id}','v')">Neuer Verkauf</button><button class="b s sm" onclick="kuNeu('${c.id}','a')">Neuer Ankauf</button></div></div></div>${tabs}${body}`;
 }
 function garForm(){
   const kv=S.docs.find(x=>x.id===garFor);if(!kv){garFor=null;return belege();}
@@ -3244,6 +3282,52 @@ function wDiktat(tid){
   r.onend=()=>{wRec=null;const b2=$('w_mic');if(b2)b2.textContent='Diktieren';};
   r.onerror=e=>{wRec=null;const b2=$('w_mic');if(b2)b2.textContent='Diktieren';hint();};
   try{r.start();}catch(x){wRec=null;}
+}
+
+// ---------- Fahrzeuge (Stammdaten) und Fahrzeugakte ----------
+let fzAkte=null,fzTab='uebersicht',fzQ='';
+const FZTABS=[['uebersicht','Übersicht'],['werk','Werkstatt'],['handel','Handel und Belege'],['doku','Dokumente']];
+function fzOpen(key){fzAkte=key;fzTab='uebersicht';kundeHist=null;tab='fahrzeuge';render();}
+function fzAll(){
+  const l=[],fins=new Set();
+  for(const v of VF()){l.push({key:'b:'+v.id,kz:v.kz||'',t:vName(v),fin:v.fin||'',info:v.status,hu:v.hu||'',kunde:''});if(v.fin)fins.add(kfzNorm(v.fin));}
+  for(const k of kfzAll()){if(k.fin&&fins.has(kfzNorm(k.fin)))continue;l.push({key:'k:'+k.key,kz:k.kz||'',t:(k.marke+' '+k.modell).trim(),fin:k.fin||'',info:'Kundenfahrzeug',hu:k.hu||'',kunde:k.kunde||''});}
+  return l;
+}
+function fzData(key){
+  if(key.startsWith('b:')){const v=S.vehicles.find(x=>x.id===key.slice(2));return v?{typ:'b',v,kz:v.kz,fin:v.fin,t:vName(v),marke:v.marke,modell:v.modell,km:v.km,ez:v.ez,hu:v.hu,kunde:''}:null;}
+  const k=kfzAll().find(x=>x.key===key.slice(2));return k?{typ:'k',k,kz:k.kz,fin:k.fin,t:(k.marke+' '+k.modell).trim(),marke:k.marke,modell:k.modell,km:k.km,ez:k.ez,hu:k.hu,kunde:k.kunde}:null;
+}
+const fzMatch=(a,x)=>{const f=kfzNorm(a.fin),z=kfzNorm(a.kz);return !!((f&&kfzNorm(x.fin)===f)||(z&&kfzNorm(x.kz)===z));};
+function fahrzeuge(){
+  if(fzAkte)return fzDetail();
+  const q=fzQ.toLowerCase(),l=fzAll().filter(x=>!q||[x.kz,x.t,x.fin,x.kunde,x.info].join(' ').toLowerCase().includes(q));
+  return `<div class="card"><h2>Fahrzeuge (${l.length})</h2><div class="row" style="margin:0 0 10px"><input id="fz_q" style="max-width:340px" placeholder="Suchen: Kennzeichen, FIN, Marke, Kunde" value="${esc(fzQ)}" onkeydown="if(event.key==='Enter'){fzQ=this.value;render()}" onchange="fzQ=this.value;render()"></div>
+  <table><tr><th>Kennzeichen</th><th>Fahrzeug</th><th>FIN</th><th>Bezug</th><th>Kunde</th><th>HU</th><th></th></tr>
+  ${l.map(x=>`<tr><td>${esc(x.kz)}</td><td>${esc(x.t)}</td><td>${esc(x.fin)}</td><td>${esc(x.info)}</td><td>${esc(x.kunde)}</td><td>${esc(x.hu)}</td><td><button class="b sm" onclick="fzOpen('${x.key}')">Fahrzeugakte</button></td></tr>`).join('')||'<tr><td colspan="7">Keine Fahrzeuge gefunden.</td></tr>'}</table>
+  <p class="hint">Alle Fahrzeuge an einer Stelle: Bestandsfahrzeuge (Handel) und Kundenfahrzeuge (Werkstatt). Die Fahrzeugakte bündelt Aufträge, Rechnungen, Belege und Dokumente.</p></div>`;
+}
+function fzDetail(){
+  const a=fzData(fzAkte);if(!a){fzAkte=null;return fahrzeuge();}
+  const wa=wAll().filter(d=>!d.intern&&d.veh&&fzMatch(a,d.veh)),wr=S.docs.filter(d=>(d.type==='werkrechnung'||d.type==='werkstorno')&&d.veh&&fzMatch(a,d.veh));
+  const tabs=`<div class="rt">${FZTABS.filter(([k])=>!(k==='handel'&&a.typ!=='b')).map(([k,n])=>`<button class="${k===fzTab?'on':''}" onclick="fzTab='${k}';render()">${n}</button>`).join('')}</div>`;
+  let body='';
+  if(fzTab==='uebersicht')body=`<div class="card"><h3>Stammdaten</h3><table class="k"><tr><td>Fahrzeug</td><td>${esc((a.marke||'')+' '+(a.modell||''))}</td></tr><tr><td>Kennzeichen</td><td>${esc(a.kz||'')}</td></tr><tr><td>FIN</td><td>${esc(a.fin||'')}</td></tr><tr><td>Erstzulassung</td><td>${a.ez?dt(a.ez):''}</td></tr><tr><td>Kilometer</td><td>${esc(a.km||'')}</td></tr><tr><td>HU</td><td>${esc(a.hu||'')}</td></tr>${a.typ==='b'?`<tr><td>Status</td><td>${esc(a.v.status)}</td></tr>`:`<tr><td>Halter / Kunde</td><td>${esc(a.kunde)}</td></tr>`}</table></div>
+  <div class="kpis"><div class="kpi"><b>${wa.length}</b><span>Werkstattaufträge</span></div><div class="kpi"><b>${wr.filter(d=>d.type==='werkrechnung'&&!d.storniert).length}</b><span>Werkstattrechnungen</span></div>${a.typ==='b'?`<div class="kpi"><b>${eur(vKosten(a.v))}</b><span>Kosten im Fahrzeug</span></div>`:''}</div>`;
+  else if(fzTab==='werk')body=`<div class="card"><h3>Werkstattaufträge</h3><table><tr><th>Auftrag</th><th>Kunde</th><th>Stand</th><th></th></tr>${[...wa].reverse().map(d=>`<tr><td>${esc(d.no)}<div class="hint" style="margin:0">${dt(d.date)}</div></td><td>${esc(d.buyer.name)}</td><td>${d.reId?'abgerechnet ('+esc(d.reNo)+')':d.fertig?'fertig':'in Arbeit'}</td><td><button class="b sm" onclick="fzAkte=null;tab='werkstatt';wOpen('${d.id}')">Öffnen</button></td></tr>`).join('')||'<tr><td colspan="4">Noch keine Aufträge.</td></tr>'}</table></div>
+  <div class="card"><h3>Werkstattrechnungen</h3><table><tr><th>Nr.</th><th>Datum</th><th style="text-align:right">Betrag</th><th></th></tr>${[...wr].reverse().map(d=>`<tr><td>${esc(d.no)}${d.storniert?' (storniert)':''}</td><td>${dt(d.date)}</td><td style="text-align:right">${eur(wSum(d).brutto*(d.type==='werkstorno'?-1:1))}</td><td><button class="b sm" onclick="openDoc('${d.id}')">Öffnen</button></td></tr>`).join('')||'<tr><td colspan="4">Noch keine Rechnungen.</td></tr>'}</table></div>`;
+  else if(fzTab==='handel'&&a.typ==='b'){const v=a.v,dl=S.docs.filter(d=>d.veh&&d.veh.id===v.id);
+    body=`<div class="card"><h3>Handel und Belege</h3><div class="hint">Einkauf ${eur(ekV(v))} · Kosten ${eur(vKosten(v))}${v.lp?' · Listenpreis '+eur(v.lp):''} · Besteuerung: ${v.steuer==='regel'?'Regel':'Differenz § 25a'}</div>
+    <table><tr><th>Nr.</th><th>Art</th><th>Datum</th><th>Partner</th><th></th></tr>${[...dl].reverse().map(d=>{const p=d.buyer||d.seller||{};return `<tr><td>${esc(d.no)}</td><td>${tnOf(d)}${d.storniert?' (storniert)':''}</td><td>${dt(d.date)}</td><td>${esc(p.name||'')}</td><td><button class="b sm" onclick="openDoc('${d.id}')">Öffnen</button></td></tr>`;}).join('')||'<tr><td colspan="5">Noch keine Belege.</td></tr>'}</table></div>`;}
+  else body=a.typ==='b'?`<div class="card"><h3>Dokumente und Fotos</h3><div id="akte"></div></div>`:`<div class="card"><h3>Dokumente</h3><p class="hint">Für Kundenfahrzeuge werden Dokumente beim Kunden abgelegt (Kundenakte, Reiter Dokumente). Aufträge und Rechnungen finden Sie im Reiter Werkstatt.</p></div>`;
+  return `<div class="card"><div class="akt"><div><div class="row" style="margin:0 0 10px"><button class="b s sm" onclick="fzAkte=null;render()">Zurück zur Fahrzeugliste</button></div><h2 style="margin:0">${esc(a.t)} ${a.kz?'· '+esc(a.kz):''}</h2><div class="hint">${esc(a.fin||'')} ${a.km?'· '+esc(a.km)+' km':''}</div></div>
+  <div class="row" style="margin:0"><button class="b sm" onclick="fzNeuW()">Neuer Werkstattauftrag</button>${a.typ==='b'?`<button class="b s sm" onclick="verkaufFuer('${a.v.id}')">Verkaufen</button><button class="b s sm" onclick="detailId='${a.v.id}';go('bestand')">Bestands-Detail</button>`:''}</div></div></div>${tabs}${body}`;
+}
+function fzNeuW(){
+  const a=fzData(fzAkte);if(!a)return;
+  if(a.typ==='k'){fzAkte=null;kfzNeuAuftrag(a.k.key);tab='werkstatt';render();return;}
+  wDraft={buyer:{},veh:{kz:a.kz,fin:a.fin,marke:a.marke,modell:a.modell,ez:a.ez,hu:a.hu,km:a.km},text:'',grenze:'',hinweis:['Fahrzeug aus der Fahrzeugakte übernommen. Kunde bitte eintragen.']};
+  wNeu=true;wId=null;kfzPre=null;fzAkte=null;tab='werkstatt';render();
 }
 let kfzPre=null;
 const kfzNorm=x=>String(x||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
