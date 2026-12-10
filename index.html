@@ -673,7 +673,7 @@ function antwortWA(id){
   const it=postData.li.find(x=>x.id===id);if(!it||!it.anfrage)return;
   const txt=waKurz(it),n=waNr(it);
   if(n)hausMail.compose('https://wa.me/'+n+'?text='+encodeURIComponent(txt));
-  else{(navigator.clipboard&&navigator.clipboard.writeText(txt)||Promise.reject()).then(()=>alert('Keine Handynummer in der Mail gefunden. Der WhatsApp-Text wurde kopiert. Bitte in WhatsApp einfügen.'),()=>prompt('Keine Handynummer gefunden. WhatsApp-Text zum Kopieren:',txt));}
+  else{(navigator.clipboard&&navigator.clipboard.writeText(txt)||Promise.reject()).then(()=>alert('Keine Handynummer in der Mail gefunden. Der WhatsApp-Text wurde kopiert. Bitte in WhatsApp einfügen.'),()=>ask('Keine Handynummer gefunden. WhatsApp-Text zum Kopieren:',txt));}
 }
 function antwortMail(id){
   const it=postData.li.find(x=>x.id===id);if(!it||!it.anfrage)return;
@@ -841,10 +841,10 @@ async function dxHU(i){
   v.hu=hu;save();r.done.msg='HU eingetragen';await dxAkte(i,true);dxRender();
 }
 // Mail-Anhang: Rechnung zum Ankauf nachtragen
-function dxNachtragMail(id,i){
+async function dxNachtragMail(id,i){
   const it=postData.li.find(x=>x.id===id),f=it&&it.files[i];if(!f)return;
   const v=f.fin?S.vehicles.find(x=>(x.fin||'').toUpperCase()===f.fin):null;if(!v){alert('Kein Fahrzeug über die FIN erkannt.');return;}
-  const rnr=f.rnr||prompt('Rechnungsnummer des Verkäufers (nicht erkannt):','');if(!rnr)return;
+  const rnr=f.rnr||await ask('Rechnungsnummer des Verkäufers (nicht erkannt):','');if(!rnr)return;
   const p=kbParse(f);if(dxNachtragCore(v,rnr,f.rdat||'',p.brutto||0)){alert('Nachgetragen.');render();}
 }
 // Mails: Anhänge mit erkannter FIN automatisch in die Ablage des Fahrzeugs legen
@@ -991,6 +991,7 @@ function contactFields(p,c={}){
   return `<div class="g">${SEL(p+'typ','Art',[['privat','Privatperson'],['gewerblich','Unternehmer / Händler']],c.typ||'privat','onchange="ankaufUpd&&ankaufUpd()"')}
   ${F(p+'name','Name / Firma',c.name)}${F(p+'strasse','Straße, Nr.',c.strasse)}${F(p+'plz','PLZ',c.plz)}${F(p+'ort','Ort',c.ort)}
   ${F(p+'tel','Telefon',c.tel)}${F(p+'email','E-Mail',c.email)}${F(p+'ausweis','Ausweis-Nr. / Geburtsdatum',c.ausweis)}${F(p+'ustid','USt-IdNr. (nur Unternehmer)',c.ustid)}${F(p+'hrb','Handelsregister (nur Unternehmer)',c.hrb)}${F(p+'land','Land',c.land||'Deutschland','text','list="laender"')}</div>
+  ${p==='a_'?'':`<div class="row" style="margin:6px 0"><button class="b s" type="button" onclick="$('${p}ausw_f').click()">Ausweis fotografieren / Datei wählen</button><input type="file" id="${p}ausw_f" accept="image/*,.pdf" style="display:none" onchange="kAusweis('${p}',this)"><span class="hint" id="${p}ausw_m" style="margin-left:8px">Name, Anschrift, Geburtsdatum und Ausweisnummer werden nur auf diesem Gerät gelesen. Das Bild wird nicht gespeichert.</span></div>`}
   <div class="row" style="margin:6px 0"><button class="b s" type="button" onclick="firmaSuche('${p}')">Firmendaten suchen (HRB, USt-IdNr.)</button><span class="hint" style="margin-left:8px">Nur in der Mac-/Windows-App. Es werden nur Firmenname, Ort und E-Mail-Adresse der Firma für die Suche verwendet.</span></div>`;
 }
 
@@ -1000,7 +1001,7 @@ async function firmaSuche(p){
   const name=val(p+'name'),ort=val(p+'ort'),email=val(p+'email'),ust=val(p+'ustid');
   if(!name&&!ust){alert('Bitte zuerst den Firmennamen eintragen.');return;}
   let r=await hausMail.firma(ust?{ustid:ust}:{name,ort,email});
-  if(r&&r.ok&&!r.quelle&&!ust){const u=prompt('Das Impressum wurde nicht automatisch gefunden. Bitte die Webadresse der Firma eintragen (z. B. www.firma.de) oder abbrechen:','');if(u)r=await hausMail.firma({name,ort,email,url:u});}
+  if(r&&r.ok&&!r.quelle&&!ust){const u=await ask('Das Impressum wurde nicht automatisch gefunden. Bitte die Webadresse der Firma eintragen (z. B. www.firma.de) oder abbrechen:','');if(u)r=await hausMail.firma({name,ort,email,url:u});}
   if(!r||!r.ok){alert('Suche nicht möglich: '+((r&&r.error)||'unbekannter Fehler'));return;}
   const L=[];
   if(r.ust)L.push('USt-IdNr.: '+r.ust);
@@ -1582,6 +1583,39 @@ function applyAusweis(f){
   put('a_name',[f.vorname,f.nachname].filter(Boolean).join(' '));put('a_strasse',f.strasse);put('a_plz',f.plz);put('a_ort',f.ort);
   put('i_art',f.art);put('i_nr',f.nr);put('i_geb',f.geb);put('i_gebort',f.gebort);put('i_gueltig',f.gueltig);put('i_staat',f.staat);put('i_beh',f.beh);
   return n;
+}
+async function kAusweis(p,inp){
+  const f=inp.files&&inp.files[0];inp.value='';if(!f)return;
+  const m=$(p+'ausw_m'),msg=t=>{if(m)m.textContent=t;};
+  if(!confirm('Ausweisdaten nur mit Einwilligung des Inhabers lesen. Liegt sie vor?\n\nDas Bild wird nur zum Lesen verwendet und nicht gespeichert.'))return;
+  try{
+    msg('Lese Datei …');
+    const r0=await fileToCanvas(f);let canvas=r0.canvas,t=r0.text||'';
+    const w=await ocrWorker(x=>{if(x.status==='recognizing text')msg('Erkenne Text … '+Math.round(x.progress*100)+' %');});
+    const gut=o=>(o.nachname?1:0)+(o.vorname?1:0)+(o.geb?1:0)+(o.nr?1:0)+(o.plz?1:0);
+    let best=null,bt='';
+    if(t){best=parseAusweis(t);bt=t;}
+    if(!best||gut(best)<2){
+      for(const deg of [0,90,270,180]){
+        const c=rotCanvas(canvas,deg);const tx=(await w.recognize(c)).data.text;const o=parseAusweis(tx);
+        if(!best||gut(o)>gut(best)){best=o;bt=tx;}
+        if(gut(best)>=4)break;
+      }
+    }
+    await w.terminate();canvas=null;
+    if(!best||gut(best)<1){msg('Es wurde nichts erkannt. Bitte ein gerades, scharfes Foto verwenden (Vorder- und Rückseite einzeln) oder von Hand eintragen.');return;}
+    let n=0;const put=(id,v)=>{const e=$(p+id);if(!e||!v)return;e.value=v;e.style.outline='2px solid #e8890c';n++;};
+    const nm=[best.vorname,best.nachname].filter(Boolean).join(' ');
+    if($(p+'typ'))$(p+'typ').value='privat';
+    put('name',nm);put('strasse',best.strasse);put('plz',best.plz);put('ort',best.ort);
+    const aw=[best.nr?('Nr. '+best.nr):'',best.geb?('geb. '+dt(best.geb)):''].filter(Boolean).join(', ');
+    put('ausweis',aw);
+    const hint=[];
+    if(best.gueltig&&best.gueltig<today())hint.push('ACHTUNG: Der Ausweis ist abgelaufen (gültig bis '+dt(best.gueltig)+').');
+    if(!best.strasse)hint.push('Anschrift steht auf der Rückseite: bitte diese auch fotografieren oder von Hand eintragen.');
+    if(best.mrz&&!best.mrzSicher)hint.push('Maschinenlesbare Zeile nicht sicher gelesen: Nummer und Datum bitte prüfen.');
+    msg(n+' Felder übernommen (orange). Bitte mit dem Original vergleichen. '+hint.join(' ')+' Das Bild wurde nicht gespeichert.');
+  }catch(e){msg('Auslesen nicht möglich ('+(e.message||e)+'). Bitte von Hand eintragen.');}
 }
 async function scAnkaufRead(){
   const own=SC.own,r=$('scres'),b=$('scgo');if(b)b.disabled=true;
@@ -2416,10 +2450,10 @@ function mahnCard(){
   <td style="white-space:nowrap">${x.tage>0&&x.stufe<3?`<button class="b sm" onclick="mahnen('${x.d.id}')">${['Zahlungserinnerung','1. Mahnung','Letzte Mahnung'][x.stufe]} erstellen</button>`:''}${x.tage>0&&x.stufe>=3?'<span class="hint">Weiteres über Rechtsanwalt / Mahnbescheid</span>':''}</td></tr>`).join('')}</table>
   <p class="hint">Fällig ist eine Rechnung ${parseInt(S.settings.mahnTage)||14} Tage nach Rechnungsdatum (einstellbar). Zahlungen buchen Sie unter Belege mit „Zahlung“.</p></div>`;
 }
-function mahnen(id){
+async function mahnen(id){
   const d=S.docs.find(x=>x.id===id);if(!d)return;
   const stufe=mahnStufe(id)+1;if(stufe>3)return;
-  const gb=prompt('Mahngebühr / Verzugspauschale in EUR (0 = keine)'+(stufe>1&&d.buyer.typ==='gewerblich'?'. Bei Unternehmern ist eine Pauschale von 40 EUR möglich (§ 288 Abs. 5 BGB)':''),stufe>1&&d.buyer.typ==='gewerblich'?'40':'0');
+  const gb=await ask('Mahngebühr / Verzugspauschale in EUR (0 = keine)'+(stufe>1&&d.buyer.typ==='gewerblich'?'. Bei Unternehmern ist eine Pauschale von 40 EUR möglich (§ 288 Abs. 5 BGB)':''),stufe>1&&d.buyer.typ==='gewerblich'?'40':'0');
   if(gb===null)return;
   const m={id:uid(),type:'mahnung',fid:d.fid||'j',no:nextNo('MA',d.fid||'j'),date:today(),buyer:d.buyer,veh:d.veh,reId:d.id,reNo:d.no,reDate:d.date,betrag:offen(d),stufe,frist:addDays(today(),stufe===3?5:7),gebuehr:parseFloat(String(gb).replace(',','.'))||0};
   S.docs.push(m);save();render();openDoc(m.id);
@@ -2636,11 +2670,11 @@ function docGarantie(d){
 
 // ---------- Belege ----------
 const TN={angebot:'Verkaufsangebot',garantie:'Garantiebestätigung',reservierung:'Reservierung',probefahrt:'Probefahrtvertrag',mahnung:'Mahnung',ankauf:'Gutschrift (Ankauf)',kaufvertrag:'Kaufvertrag',rechnung:'Rechnung',storno:'Stornorechnung',ankaufstorno:'Storno Gutschrift (Ankauf)',werkauftrag:'Werkstattauftrag',werkrechnung:'Werkstattrechnung',werkstorno:'Stornorechnung Werkstatt'};
-function stornoAnkauf(id){
+async function stornoAnkauf(id){
   const a=S.docs.find(x=>x.id===id);if(!a||a.type!=='ankauf'||a.storniert)return;
   const v=S.vehicles.find(x=>x.ankaufDoc===a.id);
   if(v&&!aktiv(v)){alert('Das Fahrzeug ist bereits verkauft. Bitte zuerst die Verkaufsrechnung stornieren und das Fahrzeug in den Bestand zurücknehmen.');return;}
-  const grund=prompt('Grund der Stornierung des Ankaufs:','Rückabwicklung des Ankaufs');
+  const grund=await ask('Grund der Stornierung des Ankaufs:','Rückabwicklung des Ankaufs');
   if(grund===null)return;
   const {id:_i,no:_n,type:_t,...rest}=a;delete rest.storniert;
   const st={id:uid(),type:'ankaufstorno',no:nextNo('SA',a.fid||'j'),...rest,date:today(),origNo:a.no,origDate:a.date,origId:a.id,grund:grund.trim()};
@@ -2661,9 +2695,9 @@ function docSA(d){
   <p class="small">Bereits gezahlte Beträge sind vom Verkäufer zu erstatten, das Fahrzeug nebst Papieren und Schlüsseln ist zurückzugeben. Die Rückabwicklung erfolgt gesondert.</p>
   <div class="sign"><div>Ort, Datum, Unterschrift Verkäufer</div><div>Unterschrift (${esc(S.settings.firma)})</div></div>${bankFoot()}</div>`;
 }
-function stornieren(id){
+async function stornieren(id){
   const r=S.docs.find(x=>x.id===id);if(!r||r.type!=='rechnung'||r.storniert)return;
-  const grund=prompt('Grund der Stornierung (erscheint auf der Stornorechnung):','Rücktritt vom Kaufvertrag');
+  const grund=await ask('Grund der Stornierung (erscheint auf der Stornorechnung):','Rücktritt vom Kaufvertrag');
   if(grund===null)return;
   const back=confirm('Fahrzeug wieder in den Bestand zurücknehmen?\nOK = ja, Abbrechen = nein (Fahrzeug bleibt als verkauft)');
   const {id:_i,no:_n,type:_t,...rest}=r;delete rest.storniert;
@@ -2785,13 +2819,22 @@ function belege(){
   <table style="margin-top:8px"><tr><th>Fahrzeug / Partner</th><th>Belege (Klick öffnet)</th><th>Stand</th><th></th></tr><tbody id="bl">${belegRows()}</tbody></table>
   <p class="hint">Ein Fahrzeug, ein Vorgang: alle Belege dazu stehen in einer Zeile. Kaufverträge können über „Mehr“ geändert werden. Rechnungen, Gutschriften und Stornobelege werden unveränderlich gespeichert (Aufbewahrungspflicht), Korrekturen erfolgen dort über Storno und neuen Beleg. Zahlungen werden getrennt gebucht und verändern den Beleg nicht.</p></div>`;
 }
-function zahlungBuchen(id){
+// Eingabefenster (Electron kennt prompt() nicht): liefert Text oder null bei Abbruch
+function ask(msg,def){return new Promise(res=>{
+  const o=document.createElement('div');o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99999;display:flex;align-items:center;justify-content:center';
+  o.innerHTML='<div style="background:#fff;color:#111;border-radius:10px;padding:18px;max-width:460px;width:92%;box-shadow:0 8px 30px rgba(0,0,0,.4)"><div style="margin-bottom:10px;white-space:pre-wrap">'+esc(msg)+'</div><input id="ask_i" style="width:100%;padding:8px;font-size:16px;box-sizing:border-box"><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="b s" id="ask_x">Abbrechen</button><button class="b" id="ask_o">OK</button></div></div>';
+  document.body.appendChild(o);const i=o.querySelector('#ask_i');i.value=def==null?'':def;i.focus();i.select();
+  const fin=v=>{o.remove();res(v);};
+  o.querySelector('#ask_o').onclick=()=>fin(i.value);o.querySelector('#ask_x').onclick=()=>fin(null);
+  i.onkeydown=e=>{if(e.key==='Enter')fin(i.value);else if(e.key==='Escape')fin(null);};
+});}
+async function zahlungBuchen(id){
   const d=S.docs.find(x=>x.id===id);if(!d)return;
   const o=offen(d);
-  const b=parseFloat(String(prompt('Zahlungseingang in EUR (offen: '+eur(o)+')',o>0?o.toFixed(2):'')||'').replace(',','.'));
+  const b=parseFloat(String(await ask('Zahlungseingang in EUR (offen: '+eur(o)+')',o>0?o.toFixed(2):'')||'').replace(',','.'));
   if(!(b>0))return;
-  const dat=prompt('Datum (JJJJ-MM-TT)',today());if(!dat)return;
-  const art=prompt('Zahlungsart','Überweisung')||'';
+  const dat=await ask('Datum (JJJJ-MM-TT)',today());if(!dat)return;
+  const art=await ask('Zahlungsart','Überweisung')||'';
   S.zahlungen.push({id:uid(),docId:id,datum:dat,betrag:b,art});save();render();
 }
 function openDoc(id){
@@ -2999,16 +3042,16 @@ function wPosAdd(){
   d.pos.push({id:uid(),typ,text,menge,einheit:val('w_peinh')||'Stk.',preis,ek:ek>0?ek:undefined});save();render();
 }
 function wPosDel(i){const d=wCur();if(!d||wErl(d))return;d.pos.splice(i,1);wReadHead(d);save();render();}
-function wFreig(){
+async function wFreig(){
   const d=wCur();if(!d||wErl(d))return;wReadHead(d);const sm=wSum(d);
-  const kanal=prompt('Wie hat der Kunde freigegeben? (Telefon, E-Mail, WhatsApp, persönlich, schriftlich)','Telefon');if(kanal===null)return;
-  const b=wNum(prompt('Freigegeben bis zu einem Gesamtbetrag (brutto) in EUR:',sm.brutto.toFixed(2)));if(!(b>0))return;
-  const wer=prompt('Wer hat freigegeben?',d.buyer.name||'');if(wer===null)return;
-  const text=prompt('Was wurde freigegeben? (kurz, z. B. zusätzliche Bremsscheiben vorn)','');if(text===null)return;
+  const kanal=await ask('Wie hat der Kunde freigegeben? (Telefon, E-Mail, WhatsApp, persönlich, schriftlich)','Telefon');if(kanal===null)return;
+  const b=wNum(await ask('Freigegeben bis zu einem Gesamtbetrag (brutto) in EUR:',sm.brutto.toFixed(2)));if(!(b>0))return;
+  const wer=await ask('Wer hat freigegeben?',d.buyer.name||'');if(wer===null)return;
+  const text=await ask('Was wurde freigegeben? (kurz, z. B. zusätzliche Bremsscheiben vorn)','');if(text===null)return;
   d.freig.push({id:uid(),datum:today(),zeit:new Date().toTimeString().slice(0,5),wer:wer.trim(),kanal:kanal.trim(),betrag:b,text:text.trim()});save();render();
 }
 function wFertig(){const d=wCur();if(!d||wErl(d))return;wReadHead(d);d.fertig=d.fertig?'':today();save();render();}
-function wRechnung(id){
+async function wRechnung(id){
   const d=S.docs.find(x=>x.id===id);if(!d||d.type!=='werkauftrag'||d.intern||wErl(d))return;
   wReadHead(d);const f=firm(d.fid||'j');
   if(!(f.ustid||f.steuernr)){alert('Für '+f.firma+' fehlt die Steuernummer oder USt-IdNr. in den Einstellungen. Ohne diese Angabe ist keine gültige Rechnung möglich. Die Steuernummer wird nicht geraten, bitte unter Einstellungen eintragen.');return;}
@@ -3016,15 +3059,15 @@ function wRechnung(id){
   const b=d.buyer;if(!(b.name&&b.strasse&&b.plz&&b.ort)){alert('Für die Rechnung fehlt die vollständige Anschrift des Kunden (Name, Straße, PLZ, Ort).');return;}
   const sm=wSum(d),ra=wRahmen(d);
   if(d.pf!=='rw'&&ra>0&&sm.brutto>ra+0.005&&!confirm('Die Summe '+eur(sm.brutto)+' liegt über dem Preisrahmen bzw. der letzten Freigabe von '+eur(ra)+'.\nHat der Kunde die Mehrkosten freigegeben? Bitte vorher unter „Freigabe erfassen“ eintragen.\nTrotzdem Rechnung erstellen?'))return;
-  const leist=prompt('Datum der Leistung (JJJJ-MM-TT)',d.fertig||today());if(!leist)return;
+  const leist=await ask('Datum der Leistung (JJJJ-MM-TT)',d.fertig||today());if(!leist)return;
   if(!/^\d{4}-\d\d-\d\d$/.test(leist)){alert('Bitte das Datum als JJJJ-MM-TT eintragen.');return;}
   if(!confirm('Rechnung über '+eur(sm.brutto)+' an '+b.name+' erstellen?\nSie wird danach unveränderlich gespeichert, Korrekturen laufen nur über Storno und neuen Beleg.'))return;
   const r={id:uid(),type:'werkrechnung',fid:d.fid||'j',no:nextNo('WR',d.fid||'j'),date:today(),leist,buyer:{...b},veh:{...d.veh},pos:JSON.parse(JSON.stringify(d.pos)),preis:sm.brutto,anz:0,izn:0,steuer:'regel',waNo:d.no,waId:d.id,alt:d.alt||'',zahl:'Überweisung oder Barzahlung'};
   d.reId=r.id;d.reNo=r.no;S.docs.push(r);save();wId=null;render();openDoc(r.id);
 }
-function wStorno(id){
+async function wStorno(id){
   const r=S.docs.find(x=>x.id===id);if(!r||r.type!=='werkrechnung'||r.storniert)return;
-  const gr=prompt('Grund der Stornierung (erscheint auf der Stornorechnung):','Fehlerhafte Rechnung');if(gr===null)return;
+  const gr=await ask('Grund der Stornierung (erscheint auf der Stornorechnung):','Fehlerhafte Rechnung');if(gr===null)return;
   if(zahlungenZu(id).length&&!confirm('Zu dieser Rechnung sind Zahlungen gebucht. Die Rückzahlung bitte gesondert veranlassen. Trotzdem stornieren?'))return;
   const {id:_i,no:_n,type:_t,...rest}=r;delete rest.storniert;
   const st={id:uid(),type:'werkstorno',no:nextNo('WS',r.fid||'j'),...rest,date:today(),origNo:r.no,origDate:r.date,origId:r.id,grund:gr.trim()};
